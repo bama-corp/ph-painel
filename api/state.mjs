@@ -1,4 +1,5 @@
 import { authorize, corsHeaders, ensureSchema, getSnapshot, getSql, putSnapshot } from "../server/db.mjs";
+import { mergePreservedPluralPayments } from "../server/plural-bridge.mjs";
 
 function getOrigin(req) {
   return req.headers?.origin || req.headers?.Origin;
@@ -57,10 +58,14 @@ export default async function handler(req, res) {
     if (req.method === "PUT") {
       let body = req.body;
       if (typeof body === "string") body = JSON.parse(body || "{}");
-      const state = body?.state ?? body;
+      let state = body?.state ?? body;
       if (!state?.accounts || !state?.rules) {
         json(res, 400, { error: "Payload inválido: falta accounts/rules." }, origin);
         return;
+      }
+      const existing = await getSnapshot(sql);
+      if (existing?.payload) {
+        state = mergePreservedPluralPayments(state, existing.payload);
       }
       const schemaVersion = Number(state.schemaVersion ?? body?.schemaVersion ?? 4);
       const saved = await putSnapshot(sql, state, schemaVersion);

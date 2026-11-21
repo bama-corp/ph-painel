@@ -6,7 +6,7 @@ export const COMPANIES: Exclude<EntityId, "pessoal">[] = ["cw", "rove", "picasso
 export type OwnershipClass = "own" | "custody" | "company";
 
 /** Versão actual do schema persistido. */
-export const SCHEMA_VERSION = 25;
+export const SCHEMA_VERSION = 26;
 
 export type MovementKind =
   | "receita"
@@ -165,12 +165,41 @@ export type Declared = {
   salary: number;
 };
 
-/** Fonte de renda pessoal planeada (mensal). Não é movimento — é planeamento. */
+/** Frequência da ocorrência (o tecto mensal normaliza via monthlyEquivalent). */
+export type IncomeFrequency =
+  | "mensal"
+  | "semanal"
+  | "quinzenal"
+  | "trimestral"
+  | "anual"
+  | "unica"
+  | "variavel";
+
+export type IncomeOrigin = "pessoal" | "empresa";
+
+/** Fixo = valor + forma de pagamento; por_cliente = ligado a cliente (Plural ou nome livre). */
+export type IncomeReceiptMode = "fixo" | "por_cliente";
+
+export type CompanyEntityId = Exclude<EntityId, "pessoal">;
+
+/**
+ * Fonte de renda pessoal planeada. Não é movimento — é planeamento.
+ * `amount` = valor por ocorrência (ou estimativa mensal se `variavel`).
+ */
 export type IncomeSource = {
   id: string;
   name: string;
   amount: number;
   active: boolean;
+  frequency: IncomeFrequency;
+  origin: IncomeOrigin;
+  /** Obrigatório quando origin === "empresa". */
+  companyId?: CompanyEntityId;
+  receiptMode: IncomeReceiptMode;
+  /** Forma de recebimento quando receiptMode === "fixo". */
+  paymentMethod?: string;
+  /** Cliente Plural (ou id livre) quando receiptMode === "por_cliente". */
+  clientId?: string;
 };
 
 export type NotebookEntry = {

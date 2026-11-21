@@ -71,6 +71,34 @@ describe("Passo 8 — schema / migration / export", () => {
     expect(next.budgetLines).toEqual([]);
   });
 
+  it("migrate schema 26 preenche defaults em fontes antigas", () => {
+    const legacy = {
+      ...seedState(),
+      schemaVersion: 25,
+      incomeSources: [
+        { id: "gsa", name: "Salário GSA", amount: 220_000, active: true },
+        {
+          id: "pl",
+          name: "Pró-labore",
+          amount: 50_000,
+          active: true,
+          origin: "empresa",
+          companyId: "cw",
+          receiptMode: "fixo",
+        },
+      ],
+    } as unknown as AppState;
+
+    const next = migrate(legacy);
+    expect(next.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(next.incomeSources[0]?.frequency).toBe("mensal");
+    expect(next.incomeSources[0]?.origin).toBe("pessoal");
+    expect(next.incomeSources[0]?.receiptMode).toBe("fixo");
+    expect(next.incomeSources[1]?.origin).toBe("empresa");
+    expect(next.incomeSources[1]?.companyId).toBe("cw");
+    expect(next.incomeSources[1]?.frequency).toBe("mensal");
+  });
+
   it("migrate preserva budgetLines e sobe para schema 7", () => {
     const legacy = {
       ...seedState(),

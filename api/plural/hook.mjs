@@ -57,6 +57,7 @@ export default async function handler(req, res) {
       clientName: body.clientName,
       amount: body.amount,
       at: body.at,
+      servico: body.servico,
     });
 
     if (!result.ok) {

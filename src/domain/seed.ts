@@ -168,7 +168,16 @@ export function seedState(): AppState {
       },
     ],
     incomeSources: [
-      { id: "gsa", name: "Salário GSA", amount: 220000, active: true },
+      {
+        id: "gsa",
+        name: "Salário GSA",
+        amount: 220000,
+        active: true,
+        frequency: "mensal",
+        origin: "pessoal",
+        receiptMode: "fixo",
+        paymentMethod: "Transferência",
+      },
     ],
     budgetLines: [],
     declared: {

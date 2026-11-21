@@ -41,7 +41,13 @@ import {
   routineReminders,
   sendNotify,
 } from "./notify.mjs";
-import { fetchFromPlural, pluralLinked, authorizePluralHook, syncPluralIntoNeon } from "./plural-bridge.mjs";
+import {
+  fetchFromPlural,
+  pluralLinked,
+  authorizePluralHook,
+  syncPluralIntoNeon,
+  mergePreservedPluralPayments,
+} from "./plural-bridge.mjs";
 import {
   assistLlmConfigured,
   buildAssistCatalog,
@@ -125,10 +131,14 @@ async function handleState(req, res, origin) {
 
   if (req.method === "PUT") {
     const body = await readBody(req);
-    const state = body?.state ?? body;
+    let state = body?.state ?? body;
     if (!state?.accounts || !state?.rules) {
       send(res, 400, { error: "Payload inválido: falta accounts/rules." }, origin);
       return;
+    }
+    const existing = await getSnapshot(sql);
+    if (existing?.payload) {
+      state = mergePreservedPluralPayments(state, existing.payload);
     }
     const schemaVersion = Number(state.schemaVersion ?? body?.schemaVersion ?? 4);
     const saved = await putSnapshot(sql, state, schemaVersion);
@@ -514,6 +524,7 @@ const server = createServer(async (req, res) => {
         clientName: body?.clientName,
         amount: body?.amount,
         at: body?.at,
+        servico: body?.servico,
       });
       if (!result.ok) {
         send(res, result.status || 502, { error: result.reason }, origin);

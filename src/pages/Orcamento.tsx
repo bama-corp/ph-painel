@@ -11,16 +11,61 @@ import {
   envelopeOf,
   envelopeSpentMes,
   envelopesTotal,
+  monthlyEquivalent,
   personalOwnLiquidity,
   plannedIncomeTotal,
   rulesOk,
   splitSalary,
 } from "../domain/engine";
+import { entityShort } from "../domain/labels";
 import { kz, monthLabel, parseKzInput, roundKz } from "../domain/money";
 import { useStore } from "../domain/store";
-import type { AppState, BudgetBucket, BudgetRules } from "../domain/types";
+import type {
+  AppState,
+  BudgetBucket,
+  BudgetRules,
+  CompanyEntityId,
+  IncomeFrequency,
+  IncomeOrigin,
+  IncomeReceiptMode,
+} from "../domain/types";
+import { COMPANIES } from "../domain/types";
 import { KzInput, Money } from "../ui/Money";
 import { Mark, PageHeader, Section, TotalRow } from "../ui/Page";
+import { Select } from "../ui/Select";
+
+const FREQ_OPTIONS: { value: IncomeFrequency; label: string }[] = [
+  { value: "mensal", label: "Mensal" },
+  { value: "semanal", label: "Semanal" },
+  { value: "quinzenal", label: "Quinzenal" },
+  { value: "trimestral", label: "Trimestral" },
+  { value: "anual", label: "Anual" },
+  { value: "unica", label: "Única" },
+  { value: "variavel", label: "Variável" },
+];
+
+const ORIGIN_OPTIONS: { value: IncomeOrigin; label: string }[] = [
+  { value: "pessoal", label: "Pessoal" },
+  { value: "empresa", label: "Empresa" },
+];
+
+const RECEIPT_OPTIONS: { value: IncomeReceiptMode; label: string }[] = [
+  { value: "fixo", label: "Fixo" },
+  { value: "por_cliente", label: "Por cliente" },
+];
+
+const PAYMENT_OPTIONS = [
+  { value: "Transferência", label: "Transferência" },
+  { value: "Cash", label: "Cash" },
+  { value: "Multibanco", label: "Multibanco" },
+  { value: "Depósito", label: "Depósito" },
+  { value: "Outro", label: "Outro" },
+];
+
+const COMPANY_OPTIONS = COMPANIES.map((id) => ({
+  value: id,
+  label: entityShort(id),
+}));
 
 const RULE_KEYS = [
   ["obrigacoes", "Obrigações"],
@@ -93,6 +138,13 @@ export function Orcamento() {
   const [errZone, setErrZone] = useState<ErrZone>("");
   const [newName, setNewName] = useState("");
   const [newAmount, setNewAmount] = useState("");
+  const [newFrequency, setNewFrequency] = useState<IncomeFrequency>("mensal");
+  const [newOrigin, setNewOrigin] = useState<IncomeOrigin>("pessoal");
+  const [newCompanyId, setNewCompanyId] = useState<CompanyEntityId>("cw");
+  const [newReceiptMode, setNewReceiptMode] = useState<IncomeReceiptMode>("fixo");
+  const [newPaymentMethod, setNewPaymentMethod] = useState("Transferência");
+  const [newClientId, setNewClientId] = useState("");
+  const [newClientLabel, setNewClientLabel] = useState("");
   const [lineDrafts, setLineDrafts] = useState<Record<BudgetBucket, { name: string; amount: string }>>(
     () => emptyLineDrafts(),
   );
@@ -207,15 +259,47 @@ export function Orcamento() {
 
   function onAddSource() {
     const n = parseKzInput(newAmount) ?? Number.NaN;
-    const r = addIncomeSource({ name: newName, amount: n, active: true });
+    const clientId =
+      newReceiptMode === "por_cliente"
+        ? newOrigin === "empresa" && newCompanyId === "rove"
+          ? newClientId || undefined
+          : newClientLabel.trim() || undefined
+        : undefined;
+    const r = addIncomeSource({
+      name: newName,
+      amount: n,
+      active: true,
+      frequency: newFrequency,
+      origin: newOrigin,
+      companyId: newOrigin === "empresa" ? newCompanyId : undefined,
+      receiptMode: newReceiptMode,
+      paymentMethod: newReceiptMode === "fixo" ? newPaymentMethod : undefined,
+      clientId,
+    });
     if (!r.ok) {
       showErr("sources", r.reason);
       return;
     }
     setNewName("");
     setNewAmount("");
+    setNewFrequency("mensal");
+    setNewOrigin("pessoal");
+    setNewCompanyId("cw");
+    setNewReceiptMode("fixo");
+    setNewPaymentMethod("Transferência");
+    setNewClientId("");
+    setNewClientLabel("");
     clearErr();
   }
+
+  const roveClientOptions = useMemo(
+    () =>
+      (state.roveClients ?? []).map((c) => ({
+        value: c.id,
+        label: `${c.name} · ${kz(c.price)}`,
+      })),
+    [state.roveClients],
+  );
 
   function onAddLine(bucket: BudgetBucket) {
     const d = lineDrafts[bucket];
@@ -262,79 +346,225 @@ export function Orcamento() {
       <Section
         title="Fontes de renda"
         mark="pine"
-        hint="Planeamento mensal (não move dinheiro). Os tectos das % usam a soma das activas."
+        hint="Planeamento (não move dinheiro). Tectos das % usam o equivalente mensal das activas — frequência única não entra."
       >
         <ul className="space-y-0">
-          {sources.map((src) => (
-            <li
-              key={src.id}
-              className="flex flex-wrap items-end gap-3 border-b border-ink/[0.07] py-4 first:pt-0 last:border-0"
-            >
-              <label className="field-label min-w-[10rem] flex-1">
-                Nome
-                <input
-                  className="field text-sm font-normal normal-case tracking-normal text-ink"
-                  value={src.name}
-                  onChange={(e) => setIncomeSource(src.id, { name: e.target.value })}
-                />
-              </label>
-              <label className="field-label form-amount">
-                Valor (Kz)
-                <KzInput
-                  className="field num text-sm font-normal normal-case tracking-normal text-ink"
-                  value={src.amount}
-                  onValue={(n) => setIncomeSource(src.id, { amount: n })}
-                />
-              </label>
-              <label className="flex items-center gap-2 pb-2 text-sm text-ink/60">
-                <input
-                  type="checkbox"
-                  checked={src.active}
-                  onChange={(e) => setIncomeSource(src.id, { active: e.target.checked })}
-                />
-                Activa
-              </label>
-              <button
-                type="button"
-                className="btn-ghost py-1.5 text-sm"
-                onClick={() => {
-                  const r = removeIncomeSource(src.id);
-                  if (!r.ok) showErr("sources", r.reason);
-                  else clearErr();
-                }}
+          {sources.map((src) => {
+            const freq = src.frequency ?? "mensal";
+            const origin = src.origin ?? "pessoal";
+            const receipt = src.receiptMode ?? "fixo";
+            const eq = monthlyEquivalent(src);
+            const companyId = (src.companyId ?? "cw") as CompanyEntityId;
+            return (
+              <li
+                key={src.id}
+                className="space-y-3 border-b border-ink/[0.07] py-4 first:pt-0 last:border-0"
               >
-                Remover
-              </button>
-            </li>
-          ))}
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="field-label min-w-[10rem] flex-1">
+                    Nome
+                    <input
+                      className="field text-sm font-normal normal-case tracking-normal text-ink"
+                      value={src.name}
+                      onChange={(e) => setIncomeSource(src.id, { name: e.target.value })}
+                    />
+                  </label>
+                  <label className="field-label form-amount">
+                    Valor / ocorrência
+                    <KzInput
+                      className="field num text-sm font-normal normal-case tracking-normal text-ink"
+                      value={src.amount}
+                      onValue={(n) => setIncomeSource(src.id, { amount: n })}
+                    />
+                  </label>
+                  <label className="field-label w-[8.5rem]">
+                    Frequência
+                    <Select
+                      value={freq}
+                      onChange={(v) => setIncomeSource(src.id, { frequency: v })}
+                      options={FREQ_OPTIONS}
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 pb-2 text-sm text-ink/60">
+                    <input
+                      type="checkbox"
+                      checked={src.active}
+                      onChange={(e) => setIncomeSource(src.id, { active: e.target.checked })}
+                    />
+                    Activa
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-ghost py-1.5 text-sm"
+                    onClick={() => {
+                      const r = removeIncomeSource(src.id);
+                      if (!r.ok) showErr("sources", r.reason);
+                      else clearErr();
+                    }}
+                  >
+                    Remover
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="field-label w-[8.5rem]">
+                    Origem
+                    <Select
+                      value={origin}
+                      onChange={(v) => setIncomeSource(src.id, { origin: v })}
+                      options={ORIGIN_OPTIONS}
+                    />
+                  </label>
+                  {origin === "empresa" ? (
+                    <label className="field-label w-[8.5rem]">
+                      Empresa
+                      <Select
+                        value={companyId}
+                        onChange={(v) => setIncomeSource(src.id, { companyId: v })}
+                        options={COMPANY_OPTIONS}
+                      />
+                    </label>
+                  ) : null}
+                  <label className="field-label w-[9rem]">
+                    Recebimento
+                    <Select
+                      value={receipt}
+                      onChange={(v) => setIncomeSource(src.id, { receiptMode: v })}
+                      options={RECEIPT_OPTIONS}
+                    />
+                  </label>
+                  {receipt === "fixo" ? (
+                    <label className="field-label w-[10rem]">
+                      Forma
+                      <Select
+                        value={src.paymentMethod || "Transferência"}
+                        onChange={(v) => setIncomeSource(src.id, { paymentMethod: v })}
+                        options={PAYMENT_OPTIONS}
+                      />
+                    </label>
+                  ) : origin === "empresa" && companyId === "rove" ? (
+                    <label className="field-label min-w-[12rem] flex-1">
+                      Cliente Plural
+                      <Select
+                        value={src.clientId ?? ""}
+                        onChange={(v) => {
+                          const client = state.roveClients.find((c) => c.id === v);
+                          setIncomeSource(src.id, {
+                            clientId: v || undefined,
+                            ...(client ? { amount: client.price } : {}),
+                          });
+                        }}
+                        options={[
+                          { value: "", label: "Escolher…" },
+                          ...roveClientOptions,
+                        ]}
+                      />
+                    </label>
+                  ) : (
+                    <label className="field-label min-w-[10rem] flex-1">
+                      Cliente
+                      <input
+                        className="field text-sm font-normal normal-case tracking-normal text-ink"
+                        placeholder="Nome do cliente"
+                        value={src.clientId ?? ""}
+                        onChange={(e) =>
+                          setIncomeSource(src.id, { clientId: e.target.value || undefined })
+                        }
+                      />
+                    </label>
+                  )}
+                  {freq !== "mensal" && freq !== "variavel" ? (
+                    <p className="pb-2 text-xs text-ink/45">
+                      ≈ <Money n={eq} tone="mute" /> / mês
+                    </p>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
         </ul>
 
-        <div className="mt-4 flex flex-wrap items-end gap-3">
-          <label className="field-label min-w-[10rem] flex-1">
-            Nova fonte
-            <input
-              className="field text-sm font-normal normal-case tracking-normal text-ink"
-              placeholder="ex. Freelance"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-            />
-          </label>
-          <label className="field-label form-amount">
-            Valor (Kz)
-            <input
-              className="field num text-sm font-normal normal-case tracking-normal text-ink"
-              inputMode="decimal"
-              placeholder="0"
-              value={newAmount}
-              onChange={(e) => setNewAmount(e.target.value)}
-            />
-          </label>
-          <button type="button" className="btn-ghost" onClick={onAddSource}>
-            Adicionar
-          </button>
+        <div className="mt-4 space-y-3 border border-ink/10 p-4">
+          <p className="text-[0.7rem] uppercase tracking-[0.14em] text-ink/40">Nova fonte</p>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="field-label min-w-[10rem] flex-1">
+              Nome
+              <input
+                className="field text-sm font-normal normal-case tracking-normal text-ink"
+                placeholder="ex. Freelance / Pró-labore PDS"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+              />
+            </label>
+            <label className="field-label form-amount">
+              Valor / ocorrência
+              <input
+                className="field num text-sm font-normal normal-case tracking-normal text-ink"
+                inputMode="decimal"
+                placeholder="0"
+                value={newAmount}
+                onChange={(e) => setNewAmount(e.target.value)}
+              />
+            </label>
+            <label className="field-label w-[8.5rem]">
+              Frequência
+              <Select value={newFrequency} onChange={setNewFrequency} options={FREQ_OPTIONS} />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="field-label w-[8.5rem]">
+              Origem
+              <Select value={newOrigin} onChange={setNewOrigin} options={ORIGIN_OPTIONS} />
+            </label>
+            {newOrigin === "empresa" ? (
+              <label className="field-label w-[8.5rem]">
+                Empresa
+                <Select value={newCompanyId} onChange={setNewCompanyId} options={COMPANY_OPTIONS} />
+              </label>
+            ) : null}
+            <label className="field-label w-[9rem]">
+              Recebimento
+              <Select value={newReceiptMode} onChange={setNewReceiptMode} options={RECEIPT_OPTIONS} />
+            </label>
+            {newReceiptMode === "fixo" ? (
+              <label className="field-label w-[10rem]">
+                Forma
+                <Select
+                  value={newPaymentMethod}
+                  onChange={setNewPaymentMethod}
+                  options={PAYMENT_OPTIONS}
+                />
+              </label>
+            ) : newOrigin === "empresa" && newCompanyId === "rove" ? (
+              <label className="field-label min-w-[12rem] flex-1">
+                Cliente Plural
+                <Select
+                  value={newClientId}
+                  onChange={(v) => {
+                    setNewClientId(v);
+                    const client = state.roveClients.find((c) => c.id === v);
+                    if (client) setNewAmount(String(client.price));
+                  }}
+                  options={[{ value: "", label: "Escolher…" }, ...roveClientOptions]}
+                />
+              </label>
+            ) : (
+              <label className="field-label min-w-[10rem] flex-1">
+                Cliente
+                <input
+                  className="field text-sm font-normal normal-case tracking-normal text-ink"
+                  placeholder="Nome do cliente"
+                  value={newClientLabel}
+                  onChange={(e) => setNewClientLabel(e.target.value)}
+                />
+              </label>
+            )}
+            <button type="button" className="btn-ghost" onClick={onAddSource}>
+              Adicionar
+            </button>
+          </div>
         </div>
 
-        <TotalRow label="Renda planeada (activas)" mark="pine" className="mt-6">
+        <TotalRow label="Renda planeada · equiv. mensal (activas)" mark="pine" className="mt-6">
           <Money n={planned} />
         </TotalRow>
         <ZoneErr show={errZone === "sources"} msg={err} />

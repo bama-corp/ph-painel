@@ -10,6 +10,7 @@ import {
   liquidityOf,
   liveRoveStatus,
   personalOwnLiquidity,
+  plannedIncomeTotal,
   receitaMes,
   despesaMes,
   roveCounts,
@@ -310,9 +311,20 @@ function formatMovimentos(state: AppState): string {
 function formatFontes(state: AppState): string {
   const src = (state.incomeSources ?? []).filter((s) => s.active !== false);
   if (!src.length) return "Fontes de renda\n\nNenhuma fonte activa.";
-  const lines = src.map((s) => `· ${s.name}: ${fmt(s.amount)} Kz`);
-  const sum = src.reduce((a, s) => a + s.amount, 0);
-  return `Fontes de renda · ${fmt(sum)} Kz / mês\n\n${lines.join("\n")}\n\n— Plano; só o Registo move caixa.`;
+  const lines = src.map((s) => {
+    const freq = s.frequency ?? "mensal";
+    const origin =
+      s.origin === "empresa" ? `empresa${s.companyId ? ` ${s.companyId}` : ""}` : "pessoal";
+    const receipt =
+      s.receiptMode === "por_cliente"
+        ? s.clientId
+          ? `cliente ${s.clientId}`
+          : "por cliente"
+        : s.paymentMethod || "fixo";
+    return `· ${s.name}: ${fmt(s.amount)} Kz (${freq}, ${origin}, ${receipt})`;
+  });
+  const sum = plannedIncomeTotal(state);
+  return `Fontes de renda · ${fmt(sum)} Kz / mês (equiv.)\n\n${lines.join("\n")}\n\n— Plano; só o Registo move caixa.`;
 }
 
 function formatDeclarado(state: AppState): string {

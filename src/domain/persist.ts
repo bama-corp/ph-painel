@@ -377,17 +377,70 @@ function migrateBudgetLines(state: AppState): BudgetLine[] {
     }));
 }
 
+const INCOME_FREQUENCIES = new Set([
+  "mensal",
+  "semanal",
+  "quinzenal",
+  "trimestral",
+  "anual",
+  "unica",
+  "variavel",
+]);
+
+const COMPANY_IDS = new Set(["cw", "rove", "picasso", "ph"]);
+
+function migrateIncomeSourceRow(s: IncomeSource): IncomeSource {
+  const raw = s as IncomeSource & Record<string, unknown>;
+  const frequency = INCOME_FREQUENCIES.has(String(raw.frequency))
+    ? (raw.frequency as IncomeSource["frequency"])
+    : "mensal";
+  const origin = raw.origin === "empresa" ? "empresa" : "pessoal";
+  const companyId =
+    origin === "empresa" && COMPANY_IDS.has(String(raw.companyId))
+      ? (raw.companyId as IncomeSource["companyId"])
+      : origin === "empresa"
+        ? "cw"
+        : undefined;
+  const receiptMode = raw.receiptMode === "por_cliente" ? "por_cliente" : "fixo";
+  const paymentMethod =
+    receiptMode === "fixo"
+      ? String(raw.paymentMethod || "").trim() || undefined
+      : undefined;
+  const clientId =
+    receiptMode === "por_cliente"
+      ? String(raw.clientId || "").trim() || undefined
+      : undefined;
+  return {
+    id: s.id,
+    name: String(s.name || "Fonte").trim() || "Fonte",
+    amount: roundKz(Number(s.amount) || 0),
+    active: s.active !== false,
+    frequency,
+    origin,
+    companyId,
+    receiptMode,
+    paymentMethod,
+    clientId,
+  };
+}
+
 function migrateIncomeSources(state: AppState, seed: AppState): IncomeSource[] {
   if (Array.isArray(state.incomeSources) && state.incomeSources.length > 0) {
-    return state.incomeSources.map((s) => ({
-      id: s.id,
-      name: String(s.name || "Fonte").trim() || "Fonte",
-      amount: roundKz(Number(s.amount) || 0),
-      active: s.active !== false,
-    }));
+    return state.incomeSources.map(migrateIncomeSourceRow);
   }
   const salary = roundKz(state.declared?.salary ?? seed.declared.salary);
-  return [{ id: "gsa", name: "Salário GSA", amount: salary, active: true }];
+  return [
+    {
+      id: "gsa",
+      name: "Salário GSA",
+      amount: salary,
+      active: true,
+      frequency: "mensal",
+      origin: "pessoal",
+      receiptMode: "fixo",
+      paymentMethod: "Transferência",
+    },
+  ];
 }
 
 export function loadState(): AppState {

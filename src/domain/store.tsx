@@ -265,6 +265,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, [state, ready]);
 
+  // Ao voltar ao separador: puxa Neon para ver receitas do webhook Plural.
+  useEffect(() => {
+    if (!ready) return;
+    async function pullIfRemoteHasPluralPay() {
+      const remote = await fetchRemoteState();
+      if (!remote.ok) return;
+      const localIds = new Set(stateRef.current.movements.map((m) => m.id));
+      const hasNew = remote.state.movements.some(
+        (m) => String(m.id || "").startsWith("plural-pay-") && !localIds.has(m.id),
+      );
+      if (!hasNew) return;
+      skipPush.current = true;
+      setState(remote.state);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(remote.state));
+      setSyncStatus("synced");
+    }
+    function onVis() {
+      if (document.visibilityState === "visible") void pullIfRemoteHasPluralPay();
+    }
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", onVis);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", onVis);
+    };
+  }, [ready]);
+
   async function pushNow() {
     setSyncStatus("saving");
     const r = await pushRemoteState(state);
@@ -440,13 +467,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const name = draft.name.trim();
       if (!name) return { ok: false as const, reason: "Indica o nome da fonte." };
       if (!(draft.amount > 0)) return { ok: false as const, reason: "Valor tem de ser positivo." };
+      const origin = draft.origin === "empresa" ? "empresa" : "pessoal";
+      if (origin === "empresa" && !draft.companyId) {
+        return { ok: false as const, reason: "Escolhe a empresa de origem." };
+      }
+      const receiptMode = draft.receiptMode === "por_cliente" ? "por_cliente" : "fixo";
       const id = uid("inc");
       setState((s) =>
         syncDeclaredSalary({
           ...s,
           incomeSources: [
             ...(s.incomeSources ?? []),
-            { id, name, amount: roundKz(draft.amount), active: draft.active !== false },
+            {
+              id,
+              name,
+              amount: roundKz(draft.amount),
+              active: draft.active !== false,
+              frequency: draft.frequency ?? "mensal",
+              origin,
+              companyId: origin === "empresa" ? draft.companyId : undefined,
+              receiptMode,
+              paymentMethod:
+                receiptMode === "fixo"
+                  ? draft.paymentMethod?.trim() || undefined
+                  : undefined,
+              clientId:
+                receiptMode === "por_cliente" ? draft.clientId?.trim() || undefined : undefined,
+            },
           ],
         }),
       );
@@ -461,6 +508,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             const next = { ...src, ...patch };
             if (patch.name !== undefined) next.name = patch.name.trim() || src.name;
             if (patch.amount !== undefined) next.amount = roundKz(patch.amount);
+            if (patch.origin === "pessoal") next.companyId = undefined;
+            if (patch.origin === "empresa" && !next.companyId) next.companyId = "cw";
+            if (patch.receiptMode === "fixo") next.clientId = undefined;
+            if (patch.receiptMode === "por_cliente") next.paymentMethod = undefined;
+            if (patch.paymentMethod !== undefined) {
+              next.paymentMethod = patch.paymentMethod.trim() || undefined;
+            }
+            if (patch.clientId !== undefined) {
+              next.clientId = patch.clientId.trim() || undefined;
+            }
             return next;
           }),
         }),

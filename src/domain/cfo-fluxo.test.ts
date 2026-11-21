@@ -67,12 +67,75 @@ describe("Passo 6 — CFO / Decisão", () => {
     const s = {
       ...seedState(),
       incomeSources: [
-        { id: "gsa", name: "Salário GSA", amount: 220_000, active: true },
-        { id: "free", name: "Freelance", amount: 50_000, active: true },
-        { id: "off", name: "Inactiva", amount: 99_000, active: false },
+        {
+          id: "gsa",
+          name: "Salário GSA",
+          amount: 220_000,
+          active: true,
+          frequency: "mensal" as const,
+          origin: "pessoal" as const,
+          receiptMode: "fixo" as const,
+        },
+        {
+          id: "free",
+          name: "Freelance",
+          amount: 50_000,
+          active: true,
+          frequency: "mensal" as const,
+          origin: "pessoal" as const,
+          receiptMode: "fixo" as const,
+        },
+        {
+          id: "off",
+          name: "Inactiva",
+          amount: 99_000,
+          active: false,
+          frequency: "mensal" as const,
+          origin: "pessoal" as const,
+          receiptMode: "fixo" as const,
+        },
       ],
     };
     expect(plannedIncomeTotal(s)).toBe(270_000);
+  });
+
+  it("plannedIncomeTotal normaliza frequências não mensais", () => {
+    const s = {
+      ...seedState(),
+      incomeSources: [
+        {
+          id: "m",
+          name: "Mensal",
+          amount: 100_000,
+          active: true,
+          frequency: "mensal" as const,
+          origin: "pessoal" as const,
+          receiptMode: "fixo" as const,
+        },
+        {
+          id: "a",
+          name: "Anual",
+          amount: 120_000,
+          active: true,
+          frequency: "anual" as const,
+          origin: "empresa" as const,
+          companyId: "cw" as const,
+          receiptMode: "fixo" as const,
+          paymentMethod: "Transferência",
+        },
+        {
+          id: "u",
+          name: "Bónus",
+          amount: 500_000,
+          active: true,
+          frequency: "unica" as const,
+          origin: "pessoal" as const,
+          receiptMode: "fixo" as const,
+        },
+      ],
+    };
+    // 100_000 + 120_000/12 + 0 = 110_000
+    expect(plannedIncomeTotal(s)).toBe(110_000);
   });
 });
 

@@ -10,6 +10,8 @@ import type {
   Decision,
   Endpoint,
   EntityId,
+  IncomeFrequency,
+  IncomeSource,
   Movement,
   OwnershipClass,
   RoveProduct,
@@ -623,10 +625,35 @@ export function splitSalary(amount: number, rules: BudgetRules) {
   return { obrigacoes: a, reserva: r, investimento: i, despesas: d, lazer: l };
 }
 
-/** Soma das fontes de renda pessoais activas (planeamento mensal). */
+/** Converte o valor por ocorrência de uma fonte para equivalente mensal (tectos). */
+export function monthlyEquivalent(src: Pick<IncomeSource, "amount" | "frequency">): number {
+  const a = src.amount;
+  const freq: IncomeFrequency = src.frequency ?? "mensal";
+  switch (freq) {
+    case "mensal":
+    case "variavel":
+      return roundKz(a);
+    case "semanal":
+      return roundKz((a * 52) / 12);
+    case "quinzenal":
+      return roundKz(a * 2);
+    case "trimestral":
+      return roundKz(a / 3);
+    case "anual":
+      return roundKz(a / 12);
+    case "unica":
+      return 0;
+    default:
+      return roundKz(a);
+  }
+}
+
+/** Soma das fontes activas em equivalente mensal (base dos tectos das %). */
 export function plannedIncomeTotal(state: AppState) {
   return roundKz(
-    (state.incomeSources ?? []).filter((s) => s.active).reduce((sum, s) => sum + s.amount, 0),
+    (state.incomeSources ?? [])
+      .filter((s) => s.active)
+      .reduce((sum, s) => sum + monthlyEquivalent(s), 0),
   );
 }
 

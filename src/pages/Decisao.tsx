@@ -12,7 +12,12 @@ export function Decisao() {
   const split = splitSalary(planned, state.rules);
   const sourceNames = (state.incomeSources ?? [])
     .filter((s) => s.active)
-    .map((s) => s.name)
+    .map((s) => {
+      const bits = [s.name];
+      if (s.frequency && s.frequency !== "mensal") bits.push(s.frequency);
+      if (s.origin === "empresa") bits.push(s.companyId ?? "empresa");
+      return bits.join(" · ");
+    })
     .join(", ");
 
   return (

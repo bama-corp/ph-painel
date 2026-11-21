@@ -163,25 +163,39 @@ function todayIso() {
   return new Date().toISOString().slice(0, 10);
 }
 
-/** Receita na caixa Plural (ledger). Idempotente por note+amount+day se já existir. */
+/**
+ * Receita na caixa Plural (ledger).
+ * Idempotente por cliente+dia+valor (ou paymentKey explícito).
+ * @returns {{ state: object, recorded: boolean }}
+ */
 export function appendPluralPayment(state, opts) {
   const amount = round2(opts.amount);
-  if (!(amount > 0)) return state;
-  const at = opts.at || todayIso();
-  const clientId = opts.clientId ? String(opts.clientId).replace(/^plural-/i, "") : "";
+  if (!(amount > 0)) return { state, recorded: false };
+  const at = (opts.at || todayIso()).slice(0, 10);
+  const rawClientId = opts.clientId ? String(opts.clientId).replace(/^plural-/i, "") : "";
+  const pluralClientId = rawClientId ? `plural-${rawClientId}` : undefined;
   const name = opts.clientName || "cliente";
-  const note = `Plural · pago · ${name}${clientId ? ` (#${clientId})` : ""}`;
-  const dup = (state.movements || []).some(
-    (m) =>
+  const servico = opts.servico ? String(opts.servico).toLowerCase() : undefined;
+  const note = `Plural · pago · ${name}${rawClientId ? ` (#${rawClientId})` : ""}`;
+  const paymentKey =
+    opts.paymentKey ||
+    `plural-pay-${rawClientId || "x"}-${at.replace(/-/g, "")}-${Math.round(amount * 100)}`;
+
+  const dup = (state.movements || []).some((m) => {
+    if (m.id === paymentKey) return true;
+    return (
       m.entityId === "rove" &&
       m.kind === "receita" &&
-      m.note === note &&
-      m.at?.slice(0, 10) === at.slice(0, 10) &&
-      Math.abs(m.amount - amount) < 0.01,
-  );
-  if (dup) return state;
+      String(m.id || "").startsWith("plural-pay-") &&
+      m.at?.slice(0, 10) === at &&
+      Math.abs(m.amount - amount) < 0.01 &&
+      (pluralClientId ? m.clientId === pluralClientId : m.note === note)
+    );
+  });
+  if (dup) return { state, recorded: false };
+
   const movement = {
-    id: `plural-pay-${clientId || "x"}-${at.replace(/-/g, "")}-${Date.now().toString(36)}`,
+    id: paymentKey,
     at,
     kind: "receita",
     amount,
@@ -189,13 +203,44 @@ export function appendPluralPayment(state, opts) {
     to: { type: "liquidity", id: "rove-caixa" },
     entityId: "rove",
     note,
+    clientId: pluralClientId,
+    method: servico || undefined,
   };
-  return { ...state, movements: [movement, ...(state.movements || [])] };
+
+  let next = {
+    ...state,
+    movements: [movement, ...(state.movements || [])],
+  };
+
+  if (pluralClientId && Array.isArray(next.roveClients)) {
+    next = {
+      ...next,
+      roveClients: next.roveClients.map((c) =>
+        c.id === pluralClientId ? { ...c, lastPayment: at, status: "ativo" } : c,
+      ),
+    };
+  }
+
+  return { state: next, recorded: true };
+}
+
+/** Impede que um PUT stale do browser apague receitas criadas pelo webhook. */
+export function mergePreservedPluralPayments(incoming, existing) {
+  if (!existing?.movements?.length) return incoming;
+  const incomingIds = new Set((incoming.movements || []).map((m) => m.id));
+  const missing = existing.movements.filter(
+    (m) => String(m.id || "").startsWith("plural-pay-") && !incomingIds.has(m.id),
+  );
+  if (!missing.length) return incoming;
+  return {
+    ...incoming,
+    movements: [...missing, ...(incoming.movements || [])],
+  };
 }
 
 /**
  * Puxa summary do Plural, aplica ao snapshot Neon.
- * @param {{ event?: string, clientId?: string|number, clientName?: string, amount?: number, at?: string }} [hook]
+ * @param {{ event?: string, clientId?: string|number, clientName?: string, amount?: number, at?: string, servico?: string }} [hook]
  */
 export async function syncPluralIntoNeon(hook = {}) {
   const pulled = await fetchFromPlural("/api/ph/summary");
@@ -210,6 +255,10 @@ export async function syncPluralIntoNeon(hook = {}) {
   }
 
   let state = applyPluralSummaryMjs(base, pulled.body);
+  // Não apagar receitas webhook que o summary não conhece.
+  state = mergePreservedPluralPayments(state, base);
+
+  let paymentRecorded = false;
   const ev = String(hook.event || "").toLowerCase();
   if (ev === "payment" || ev === "marcar-pago" || ev === "renovar" || ev === "ativar") {
     const amount =
@@ -223,12 +272,15 @@ export async function syncPluralIntoNeon(hook = {}) {
     const name =
       hook.clientName ||
       (pulled.body.clients || []).find((x) => String(x.id) === String(hook.clientId ?? ""))?.nome;
-    state = appendPluralPayment(state, {
+    const pay = appendPluralPayment(state, {
       amount,
       clientId: hook.clientId,
       clientName: name,
       at: hook.at,
+      servico: hook.servico,
     });
+    state = pay.state;
+    paymentRecorded = pay.recorded;
   }
 
   const schemaVersion = Number(state.schemaVersion ?? row.schema_version ?? 4);
@@ -237,6 +289,7 @@ export async function syncPluralIntoNeon(hook = {}) {
     ok: true,
     clients: state.roveClients?.length ?? 0,
     event: hook.event || "sync",
+    paymentRecorded,
     updatedAt: saved.updated_at,
   };
 }
