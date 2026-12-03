@@ -13,6 +13,12 @@ import {
   generatePortfolioRoadmap,
   generateSkillMarcos,
 } from "../../server/experiencia-roadmap.mjs";
+import {
+  getCatalogPages,
+  getOfficialRoadmap,
+  syncCatalogList,
+  syncOfficialRoadmap,
+} from "../../server/roadmap-sh-catalog.mjs";
 
 function getOrigin(req) {
   return req.headers?.origin || req.headers?.Origin;
@@ -44,6 +50,115 @@ function skillId(req) {
   const m = url.match(/\/api\/experiencia\/([^/?#]+)/);
   const id = m ? decodeURIComponent(m[1]) : "";
   return id === "__list" ? "" : id;
+}
+
+function catalogItemSlug(req) {
+  const q = req.query?.item;
+  if (typeof q === "string" && q.trim()) return q.trim();
+  if (Array.isArray(q) && q[0]) return String(q[0]).trim();
+  return "";
+}
+
+async function handleCatalog(req, res, origin) {
+  const sql = getTasksSql();
+  await ensureTasksSchema(sql);
+  const item = catalogItemSlug(req);
+
+  if (item === "sync") {
+    if (req.method !== "POST") {
+      json(res, 405, { error: "Use POST /api/experiencia/catalog/sync" }, origin);
+      return;
+    }
+    const auth = authorize(req);
+    if (!auth.ok) {
+      json(res, auth.status, { error: auth.error }, origin);
+      return;
+    }
+    let body = req.body;
+    if (typeof body === "string") body = JSON.parse(body || "{}");
+    if (!body || typeof body !== "object") body = {};
+    const list = await syncCatalogList(sql);
+    if (!list.ok) {
+      json(res, 502, { error: list.error }, origin);
+      return;
+    }
+    const slugs = Array.isArray(body.slugs)
+      ? body.slugs.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 20)
+      : [];
+    const roadmaps = [];
+    for (const s of slugs) {
+      const r = await syncOfficialRoadmap(sql, s);
+      if (r.ok) roadmaps.push(r.roadmap);
+    }
+    json(
+      res,
+      200,
+      {
+        ok: true,
+        source: "ph",
+        syncedAt: list.syncedAt,
+        itemCount: list.itemCount,
+        counts: list.counts,
+        roadmaps,
+      },
+      origin,
+    );
+    return;
+  }
+
+  if (req.method !== "GET") {
+    json(res, 405, { error: "Method not allowed" }, origin);
+    return;
+  }
+
+  if (item) {
+    const result = await getOfficialRoadmap(sql, item);
+    if (!result.ok) {
+      json(res, 502, { error: result.error }, origin);
+      return;
+    }
+    json(
+      res,
+      200,
+      {
+        ok: true,
+        source: result.source,
+        bootstrapped: result.bootstrapped,
+        syncedAt: result.syncedAt,
+        roadmap: result.roadmap,
+      },
+      origin,
+    );
+    return;
+  }
+
+  let kind = "";
+  let q = "";
+  try {
+    const u = new URL(req.url || "/", "http://localhost");
+    kind = (u.searchParams.get("kind") || "").trim();
+    q = (u.searchParams.get("q") || "").trim();
+  } catch {
+    /* ignore */
+  }
+  const result = await getCatalogPages(sql, { kind, q, bootstrap: true });
+  if (!result.ok) {
+    json(res, 502, { error: result.error }, origin);
+    return;
+  }
+  json(
+    res,
+    200,
+    {
+      ok: true,
+      source: result.source,
+      bootstrapped: result.bootstrapped,
+      syncedAt: result.syncedAt,
+      counts: result.counts,
+      items: result.items,
+    },
+    origin,
+  );
 }
 
 async function handleRoadmap(req, res, origin) {
@@ -79,7 +194,53 @@ async function handleRoadmap(req, res, origin) {
   json(res, 200, { ok: true, roadmap: result.roadmap }, origin);
 }
 
-/** GET|PUT /api/experiencia · PUT|DELETE /api/experiencia/:id · GET|POST …/roadmap|marcos */
+async function handleMarcos(req, res, origin) {
+  if (req.method === "GET") {
+    json(res, 200, { configured: experienciaRoadmapConfigured() }, origin);
+    return;
+  }
+  if (req.method !== "POST") {
+    json(res, 405, { error: "Method not allowed" }, origin);
+    return;
+  }
+  const auth = authorize(req);
+  if (!auth.ok) {
+    json(res, auth.status, { error: auth.error }, origin);
+    return;
+  }
+  let body = req.body;
+  if (typeof body === "string") body = JSON.parse(body || "{}");
+  if (!body || typeof body !== "object") body = {};
+  const result = await generateSkillMarcos({
+    skill: body.skill ?? body.skills?.[0],
+  });
+  if (!result.ok) {
+    json(
+      res,
+      result.configured === false ? 503 : 502,
+      { error: result.error, configured: result.configured !== false },
+      origin,
+    );
+    return;
+  }
+  json(
+    res,
+    200,
+    {
+      ok: true,
+      marcos: result.marcos,
+      skillId: result.skillId,
+      generatedAt: result.generatedAt,
+    },
+    origin,
+  );
+}
+
+/**
+ * Uma única Serverless Function para toda a Experiência (limite Hobby = 12).
+ * GET|PUT /api/experiencia · PUT|DELETE /api/experiencia/:id
+ * GET|POST roadmap|marcos · GET|POST catalog (+ ?item=slug|sync)
+ */
 export default async function handler(req, res) {
   const origin = getOrigin(req);
   if (req.method === "OPTIONS") {
@@ -92,64 +253,21 @@ export default async function handler(req, res) {
 
   const id = skillId(req);
 
-  // Catálogo: api/experiencia/catalog.mjs (não passa por aqui)
-  if (id === "catalog") {
-    json(res, 404, { error: "Usa /api/experiencia/catalog" }, origin);
-    return;
-  }
-
-  if (id === "roadmap") {
-    try {
+  try {
+    if (id === "catalog") {
+      await handleCatalog(req, res, origin);
+      return;
+    }
+    if (id === "roadmap") {
       await handleRoadmap(req, res, origin);
-    } catch (e) {
-      json(res, 500, { error: e.message || "Erro interno" }, origin);
+      return;
     }
-    return;
-  }
-  if (id === "marcos") {
-    try {
-      if (req.method === "GET") {
-        json(res, 200, { configured: experienciaRoadmapConfigured() }, origin);
-        return;
-      }
-      if (req.method !== "POST") {
-        json(res, 405, { error: "Method not allowed" }, origin);
-        return;
-      }
-      const authMarcos = authorize(req);
-      if (!authMarcos.ok) {
-        json(res, authMarcos.status, { error: authMarcos.error }, origin);
-        return;
-      }
-      let body = req.body;
-      if (typeof body === "string") body = JSON.parse(body || "{}");
-      if (!body || typeof body !== "object") body = {};
-      const result = await generateSkillMarcos({
-        skill: body.skill ?? body.skills?.[0],
-      });
-      if (!result.ok) {
-        json(
-          res,
-          result.configured === false ? 503 : 502,
-          { error: result.error, configured: result.configured !== false },
-          origin,
-        );
-        return;
-      }
-      json(
-        res,
-        200,
-        {
-          ok: true,
-          marcos: result.marcos,
-          skillId: result.skillId,
-          generatedAt: result.generatedAt,
-        },
-        origin,
-      );
-    } catch (e) {
-      json(res, 500, { error: e.message || "Erro interno" }, origin);
+    if (id === "marcos") {
+      await handleMarcos(req, res, origin);
+      return;
     }
+  } catch (e) {
+    json(res, 500, { error: e.message || "Erro interno" }, origin);
     return;
   }
 
@@ -199,11 +317,6 @@ export default async function handler(req, res) {
         return;
       }
       json(res, 405, { error: "Method not allowed" }, origin);
-      return;
-    }
-
-    if (id === "roadmap" || id === "marcos" || id === "sync") {
-      json(res, 404, { error: `Rota Experiência em falta: ${id}` }, origin);
       return;
     }
 

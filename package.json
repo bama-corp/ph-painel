@@ -16,7 +16,8 @@
     "seed:js-outubro": "tsx scripts/seed-js-outubro-2026.mjs",
     "seed:rotina": "node scripts/seed-rotina-semanal.mjs",
     "seed:backfill-areas": "node scripts/backfill-task-areas.mjs",
-    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest"
