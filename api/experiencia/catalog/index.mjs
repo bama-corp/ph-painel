@@ -3,13 +3,8 @@ import {
   corsHeaders,
   ensureTasksSchema,
   getTasksSql,
-} from "../../server/db.mjs";
-import {
-  getCatalogPages,
-  getOfficialRoadmap,
-  syncCatalogList,
-  syncOfficialRoadmap,
-} from "../../server/roadmap-sh-catalog.mjs";
+} from "../../../server/db.mjs";
+import { getCatalogPages, syncCatalogList, syncOfficialRoadmap } from "../../../server/roadmap-sh-catalog.mjs";
 
 function getOrigin(req) {
   return req.headers?.origin || req.headers?.Origin;
@@ -25,18 +20,20 @@ function json(res, status, body, origin) {
   res.end(JSON.stringify(body));
 }
 
-function catalogSlug(req) {
-  const slug = req.query?.slug;
-  if (typeof slug === "string" && slug) return slug === "__list" ? "" : slug;
-  if (Array.isArray(slug) && slug[0]) return String(slug[0]);
-  const url = String(req.url || "");
-  const m = url.match(/\/api\/experiencia\/catalog\/([^/?#]+)/);
-  const id = m ? decodeURIComponent(m[1]) : "";
-  return id === "__list" ? "" : id;
-}
-
 function readBody(req) {
   return new Promise((resolve, reject) => {
+    if (req.body && typeof req.body === "object") {
+      resolve(req.body);
+      return;
+    }
+    if (typeof req.body === "string") {
+      try {
+        resolve(JSON.parse(req.body || "{}"));
+      } catch {
+        reject(new Error("JSON inválido."));
+      }
+      return;
+    }
     const chunks = [];
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
@@ -53,9 +50,10 @@ function readBody(req) {
 }
 
 /**
- * GET /api/experiencia/catalog
- * GET /api/experiencia/catalog/:slug
- * POST /api/experiencia/catalog/sync  (auth)
+ * GET  /api/experiencia/catalog
+ * POST /api/experiencia/catalog  body: { sync: true, slugs?: string[] }  (auth)
+ *
+ * Detalhe e /sync ficam em catalog/[slug].mjs
  */
 export default async function handler(req, res) {
   const origin = getOrigin(req);
@@ -67,13 +65,11 @@ export default async function handler(req, res) {
     return;
   }
 
-  const slug = catalogSlug(req);
-
   try {
     const sql = getTasksSql();
     await ensureTasksSchema(sql);
 
-    if (slug === "sync" && req.method === "POST") {
+    if (req.method === "POST") {
       const auth = authorize(req);
       if (!auth.ok) {
         json(res, auth.status, { error: auth.error }, origin);
@@ -84,6 +80,11 @@ export default async function handler(req, res) {
         body = await readBody(req);
       } catch (e) {
         json(res, 400, { error: e.message || "JSON inválido." }, origin);
+        return;
+      }
+      // Compat: POST na lista com sync:true OU encaminhado como sync
+      if (body?.sync === false) {
+        json(res, 400, { error: "Indica sync." }, origin);
         return;
       }
       const list = await syncCatalogList(sql);
@@ -117,27 +118,6 @@ export default async function handler(req, res) {
 
     if (req.method !== "GET") {
       json(res, 405, { error: "Method not allowed" }, origin);
-      return;
-    }
-
-    if (slug && slug !== "sync") {
-      const result = await getOfficialRoadmap(sql, slug);
-      if (!result.ok) {
-        json(res, 502, { error: result.error }, origin);
-        return;
-      }
-      json(
-        res,
-        200,
-        {
-          ok: true,
-          source: result.source,
-          bootstrapped: result.bootstrapped,
-          syncedAt: result.syncedAt,
-          roadmap: result.roadmap,
-        },
-        origin,
-      );
       return;
     }
 
