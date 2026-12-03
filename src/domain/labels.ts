@@ -100,6 +100,7 @@ export const NAV_LINKS = [
   { to: "/orcamento", label: "Orçamento" },
   { to: "/contas", label: "Contas" },
   ...COMPANIES.map((id) => ({ to: ENTITY[id].path, label: ENTITY[id].short })),
+  { to: "/analytics", label: "Analytics" },
   { to: "/movimentos", label: "Registo" },
   { to: "/decisao", label: "Decisão" },
   { to: "/caderno", label: "Caderno" },

@@ -1,7 +1,9 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { ENTITY } from "../domain/labels";
+import { activeSkills } from "../domain/experiencia";
+import { useExperiencia } from "../domain/experienciaStore";
 import { formatDatePt } from "../domain/money";
 import { isoWeekday, WEEKDAY_LABEL } from "../domain/routines";
 import {
@@ -93,10 +95,13 @@ type AreaFilter = "" | "hoje" | Exclude<TaskArea, "">;
 
 export function Tarefas() {
   const { ambito } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const projectFilter = searchParams.get("project")?.trim() || "";
   const entityId = entityFromTasksPath(ambito);
   const meta = ENTITY[entityId];
   const { tasks, add, setStatus, setQuadrant, toggleFocusToday, update, remove } = useTasks();
   const { projects } = useProjects();
+  const { state: xpState } = useExperiencia();
   const confirm = useConfirm();
   const focusN = focusTodayCount(tasks, entityId);
   const listAll = tasksOf(tasks, entityId);
@@ -128,7 +133,12 @@ export function Tarefas() {
         ? []
         : [areaFilter];
 
+  const filterProjectName = projectFilter
+    ? projects.find((p) => p.id === projectFilter)?.name
+    : "";
+
   const list = listAll.filter((t) => {
+    if (projectFilter && t.projectId !== projectFilter) return false;
     if (bundleFilter && t.bundle !== bundleFilter) return false;
     if (activeAreas.length > 0 && !activeAreas.includes(t.area as Exclude<TaskArea, "">)) {
       return false;
@@ -137,6 +147,7 @@ export function Tarefas() {
   });
   const reviewSource = tasks.filter((t) => {
     if (t.entityId !== entityId) return true;
+    if (projectFilter && t.projectId !== projectFilter) return false;
     if (bundleFilter && t.bundle !== bundleFilter) return false;
     if (activeAreas.length > 0 && !activeAreas.includes(t.area as Exclude<TaskArea, "">)) {
       return false;
@@ -168,6 +179,18 @@ export function Tarefas() {
       .filter((p) => p.status === "activo")
       .map((p) => ({ value: p.id, label: p.name, tone: "pine" as const })),
   ];
+
+  const skillOptions: SelectOption<string>[] = useMemo(
+    () => [
+      { value: "", label: "— Sem skill", tone: "soft" },
+      ...activeSkills(xpState).map((s) => ({
+        value: s.id,
+        label: s.name,
+        tone: "moss" as const,
+      })),
+    ],
+    [xpState],
+  );
 
   const isMine = entityId === "pessoal";
   const heading = isMine ? "Minhas tarefas" : `Tarefas · ${meta.short}`;
@@ -248,6 +271,8 @@ export function Tarefas() {
         | "dayBlock"
         | "bundle"
         | "area"
+        | "projectId"
+        | "skillId"
         | "subtasks"
       >
     >,
@@ -264,7 +289,15 @@ export function Tarefas() {
       onUpdate: onUpdateTask,
       onToggleFocus: () => onToggleFocus(t.id),
       onRemove: () => confirmRemove(t.id, t.title),
+      projectOptions,
+      skillOptions,
     };
+  }
+
+  function clearProjectFilter() {
+    const next = new URLSearchParams(searchParams);
+    next.delete("project");
+    setSearchParams(next, { replace: true });
   }
 
   return (
@@ -345,6 +378,24 @@ export function Tarefas() {
           {showForm ? "Cancelar" : "Nova tarefa"}
         </button>
       </div>
+
+      {projectFilter ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border border-ink/12 bg-wash/40 px-3 py-2.5 text-sm">
+          <p className="text-ink/65">
+            Filtro projecto:{" "}
+            <Link to={`/projectos/${projectFilter}`} className="border-b border-ink/25 hover:border-ink">
+              {filterProjectName || projectFilter}
+            </Link>
+          </p>
+          <button
+            type="button"
+            className="text-xs uppercase tracking-[0.12em] text-ink/40 hover:text-ink"
+            onClick={clearProjectFilter}
+          >
+            Limpar
+          </button>
+        </div>
+      ) : null}
 
       <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="Área">
         <button
@@ -1050,6 +1101,8 @@ function TaskRow({
   onUpdate,
   onToggleFocus,
   onRemove,
+  projectOptions = [],
+  skillOptions = [],
   listNum,
   impactRank,
   highlightTwoMin,
@@ -1072,12 +1125,16 @@ function TaskRow({
         | "dayBlock"
         | "bundle"
         | "area"
+        | "projectId"
+        | "skillId"
         | "subtasks"
       >
     >,
   ) => void;
   onToggleFocus: () => void;
   onRemove: () => void;
+  projectOptions?: SelectOption<string>[];
+  skillOptions?: SelectOption<string>[];
   /** Índice na lista (01, 02…) */
   listNum?: number;
   impactRank?: number;
@@ -1207,6 +1264,28 @@ function TaskRow({
             >
               ≤2 min ✓
             </button>
+          ) : null}
+          {projectOptions.length > 0 ? (
+            <Select
+              inline
+              menuAlign="right"
+              aria-label="Projecto"
+              className="!min-h-11 basis-[calc(50%-0.25rem)] !min-w-0 flex-1 sm:!min-h-0 sm:basis-auto sm:flex-none sm:!min-w-[8rem]"
+              value={task.projectId}
+              onChange={(v) => onUpdate(task.id, { projectId: v })}
+              options={projectOptions}
+            />
+          ) : null}
+          {skillOptions.length > 1 ? (
+            <Select
+              inline
+              menuAlign="right"
+              aria-label="Skill"
+              className="!min-h-11 basis-[calc(50%-0.25rem)] !min-w-0 flex-1 sm:!min-h-0 sm:basis-auto sm:flex-none sm:!min-w-[8rem]"
+              value={task.skillId}
+              onChange={(v) => onUpdate(task.id, { skillId: v })}
+              options={skillOptions}
+            />
           ) : null}
           <Select
             inline

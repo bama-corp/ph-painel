@@ -9,6 +9,8 @@ import {
 } from "../domain/dailyReport";
 import { todayIso } from "../domain/money";
 import { useStore } from "../domain/store";
+import { AssistRichText } from "../ui/AssistRichText";
+import { AutoIcon } from "../ui/AutoIcon";
 import { DateField } from "../ui/DateField";
 import { Mark } from "../ui/Page";
 
@@ -29,32 +31,50 @@ type ChatMsg = {
 };
 
 const WELCOME =
-  "Pergunta o que quiseres do painel — saldos, bolsos, empresas, alertas, lucro… Respondo com números ao vivo. Frases livres usam LLM (se configurada) só para interpretar; tu confirmas antes de gravar. Caderno: «Mete no caderno sobre …».";
+  "Sou o **Auto** — monitorizo saúde financeira, variações e riscos com dados ao vivo do ledger. Distingo factos, hipóteses e recomendações. Nunca pago, cobro ou lanço sem a tua confirmação. Experimenta: briefing, caixa 30/60/90, inadimplência, orçado vs realizado.";
 
 const CHIPS = [
-  "Resumo",
-  "Alertas",
-  "Bolsos",
-  "Lucro esperado Plural",
-  "Porque lucro esperado negativo?",
-  "Clientes Plural",
-  "O que é custódia?",
-  "Mete no caderno sobre Retiradas do proprietário",
+  "Briefing executivo",
+  "Caixa 30/60/90",
+  "Porque a margem caiu",
+  "Inadimplência",
+  "Orçado vs realizado",
+  "Simular reduzir 10% despesas",
+  "O que pagar esta semana",
+  "Alertas de risco",
 ] as const;
 
 function uid() {
   return `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-/** Parte respostas do Caderno / saldo em título · corpo · rodapé. */
+/** Parte respostas em título · corpo · rodapé. Markdown estruturado fica todo no body. */
 function parseInfoText(text: string): Pick<ChatMsg, "title" | "body" | "footer" | "text"> {
   const parts = text.split(/\n\n+/).map((p) => p.trim()).filter(Boolean);
   if (parts.length === 0) return { text };
+
+  const rich =
+    /^##\s/m.test(text) ||
+    /^\|\s*.+\|/m.test(text) ||
+    /```bars/.test(text) ||
+    /\*\*[^*]+\*\*/.test(text);
+
   const last = parts[parts.length - 1]!;
-  if (last.startsWith("—") && parts.length >= 2) {
-    const footer = last;
-    const title = parts[0];
-    const body = parts.slice(1, -1).join("\n\n") || undefined;
+  const footer = last.startsWith("—") && parts.length >= 2 ? last : undefined;
+  const core = footer ? parts.slice(0, -1) : parts;
+
+  // Briefing / tabelas / negrito: não meter markdown no título (senão aparece cru).
+  if (rich) {
+    return {
+      text,
+      body: core.join("\n\n") || text,
+      footer,
+    };
+  }
+
+  if (footer && core.length >= 1) {
+    const title = core[0];
+    const body = core.slice(1).join("\n\n") || undefined;
     return { text, title, body, footer };
   }
   if (parts.length >= 2) {
@@ -110,37 +130,7 @@ function clarifyReply(text: string, options: ClarifyOption[]): ChatMsg {
 }
 
 function BodyLines({ text }: { text: string }) {
-  const lines = text.split("\n");
-  return (
-    <div className="space-y-1.5">
-      {lines.map((line, i) => {
-        const step = /^(\d+)[.)]\s+(.*)$/.exec(line);
-        const bullet = /^[·•]\s*(.*)$/.exec(line);
-        if (step) {
-          return (
-            <p key={i} className="chat-step flex gap-2.5 text-[0.8rem] leading-relaxed text-ink/70">
-              <span className="num shrink-0 w-5 text-ink/40">{step[1]}.</span>
-              <span className="min-w-0 flex-1">{step[2]}</span>
-            </p>
-          );
-        }
-        if (bullet) {
-          return (
-            <p key={i} className="flex gap-2.5 text-[0.8rem] leading-relaxed text-ink/70">
-              <span className="shrink-0 text-ink/35">·</span>
-              <span className="min-w-0 flex-1">{bullet[1]}</span>
-            </p>
-          );
-        }
-        if (!line.trim()) return <div key={i} className="h-1.5" />;
-        return (
-          <p key={i} className="text-[0.8rem] leading-relaxed text-ink/70 whitespace-pre-wrap">
-            {line}
-          </p>
-        );
-      })}
-    </div>
-  );
+  return <AssistRichText text={text} />;
 }
 
 function ChipRow({ onPick, disabled }: { onPick: (t: string) => void; disabled?: boolean }) {
@@ -442,7 +432,7 @@ export function AssistenteFab() {
           <button
             type="button"
             className="assistente-backdrop"
-            aria-label="Fechar assistente"
+            aria-label="Fechar Auto"
             onClick={() => setOpen(false)}
           />
           <div
@@ -450,14 +440,16 @@ export function AssistenteFab() {
             style={{ background: "rgb(var(--paper))" }}
             role="dialog"
             aria-modal="true"
-            aria-label="Assistente"
+            aria-label="Auto"
           >
             <header className="flex shrink-0 items-center gap-3 border-b border-ink/10 px-4 py-3 sm:px-5">
-              <Mark tone={pending ? "copper" : "pine"} />
+              <span className={pending ? "text-copper" : "text-pine"}>
+                <AutoIcon className="h-6 w-6" />
+              </span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <p className="font-display text-[1.1rem] font-semibold tracking-tight text-ink sm:text-[1.05rem]">
-                    Assistente
+                    Auto
                   </p>
                   <label className="flex items-center gap-2 text-[0.65rem] text-ink/40">
                     <span className="uppercase tracking-[0.14em]">Data</span>
@@ -544,19 +536,20 @@ export function AssistenteFab() {
           open ? "hidden sm:flex" : ""
         }`}
         style={{ background: "rgb(var(--paper))" }}
-        aria-label={open ? "Fechar assistente" : "Abrir assistente"}
+        aria-label={open ? "Fechar Auto" : "Abrir Auto"}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
         {open ? (
           <span className="text-lg leading-none">✕</span>
         ) : (
-          <span className="relative flex items-center justify-center">
-            <Mark tone={pending ? "copper" : "pine"} />
+          <span className={`relative flex items-center justify-center ${pending ? "text-copper" : "text-ink"}`}>
+            <AutoIcon className="h-6 w-6 sm:h-5 sm:w-5" />
             {pending ? (
               <span
-                className="absolute -right-1.5 -top-1.5 h-2.5 w-2.5 rounded-full sm:h-2 sm:w-2"
+                className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full sm:h-2 sm:w-2"
                 style={{ background: "rgb(var(--copper))" }}
+                aria-hidden
               />
             ) : null}
           </span>
@@ -601,11 +594,7 @@ function MessageBubble({
       ? proposalKindLabel(msg.proposal)
       : msg.kind === "clarify"
         ? "Clarificar"
-        : msg.kind === "welcome"
-          ? "Olá"
-          : msg.kind === "info"
-            ? "Resposta"
-            : "Assistente";
+        : "Auto";
 
   if (msg.kind === "proposal" && msg.proposal && msg.status === "pending") {
     return (
@@ -649,7 +638,7 @@ function MessageBubble({
             <Mark tone="copper" />
             Clarificar
           </p>
-          <p className="text-[0.85rem] leading-relaxed text-ink/75 whitespace-pre-wrap">{msg.text}</p>
+          <AssistRichText text={msg.text} />
           <div className="mt-3 flex flex-wrap gap-2">
             {msg.clarifyOptions.map((opt) => (
               <button
@@ -691,9 +680,9 @@ function MessageBubble({
             <div className={msg.title ? "mt-2.5" : undefined}>
               <BodyLines text={msg.body} />
             </div>
-          ) : !msg.title ? (
+          ) : (
             <BodyLines text={msg.text} />
-          ) : null}
+          )}
           {msg.footer ? (
             <p className="mt-3 text-[0.65rem] uppercase tracking-[0.12em] text-ink/35">
               {msg.footer.replace(/^—\s*/, "")}
@@ -711,7 +700,7 @@ function MessageBubble({
           <Mark tone={markTone} />
           {label}
         </p>
-        <p className="text-[0.8rem] leading-relaxed text-ink/70 whitespace-pre-wrap">{msg.text}</p>
+        <AssistRichText text={msg.text} />
       </div>
     </div>
   );

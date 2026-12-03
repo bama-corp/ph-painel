@@ -20,10 +20,11 @@ import { seedState } from "./seed";
 describe("ADVERSARIAL — buracos fechados", () => {
   it("SEED métricas base", () => {
     const m = cfoMetrics(seedState());
-    expect(m.liquidezBrutaPessoal).toBeCloseTo(1_182_710.08, 2);
+    // Extracto seed (2 nov 2026): contas pessoais − custódia Lenu+Eduardo.
+    expect(m.liquidezBrutaPessoal).toBeCloseTo(1_009_232.48, 2);
     expect(m.custodia).toBe(480_916);
-    expect(m.liquidezPropria).toBeCloseTo(701_794.08, 2);
-    expect(m.alocavel).toBeCloseTo(701_794.08, 2);
+    expect(m.liquidezPropria).toBeCloseTo(528_316.48, 2);
+    expect(m.alocavel).toBeCloseTo(528_316.48, 2);
     expect(m.gastavel).toBe(0);
   });
 

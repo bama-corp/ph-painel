@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import {
   authorize,
   corsHeaders,
+  deleteExperienceSkill,
   deleteProject,
   deleteRoutine,
   deleteTask,
@@ -13,10 +14,13 @@ import {
   getSnapshot,
   getSql,
   getTasksSql,
+  listExperienceSkills,
   listProjects,
   listRoutines,
   listTasks,
   putSnapshot,
+  upsertExperienceSkill,
+  upsertExperienceSkillsBatch,
   upsertProject,
   upsertProjectsBatch,
   upsertRoutine,
@@ -53,6 +57,17 @@ import {
   buildAssistCatalog,
   interpretWithLlm,
 } from "./assist-llm.mjs";
+import {
+  experienciaRoadmapConfigured,
+  generatePortfolioRoadmap,
+  generateSkillMarcos,
+} from "./experiencia-roadmap.mjs";
+import {
+  getCatalogPages,
+  getOfficialRoadmap,
+  syncCatalogList,
+  syncOfficialRoadmap,
+} from "./roadmap-sh-catalog.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, "..");
@@ -67,7 +82,10 @@ function loadEnvFile(path) {
     if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
       v = v.slice(1, -1);
     }
-    if (!(k in process.env)) process.env[k] = v;
+    // Sobrescreve só se a var ainda não existir ou estiver vazia — evita .env
+    // bloqueado por GROQ_API_KEY="" herdado do processo pai (Vite).
+    const cur = process.env[k];
+    if (cur === undefined || String(cur).trim() === "") process.env[k] = v;
   }
 }
 
@@ -357,6 +375,72 @@ async function handleProjectItem(req, res, origin, id) {
   send(res, 405, { error: "Method not allowed" }, origin);
 }
 
+async function handleExperienciaCollection(req, res, origin) {
+  if (!process.env.TASKS_DATABASE_URL) {
+    tasksDbMissing(res, origin);
+    return;
+  }
+  const sql = getTasksSql();
+  await ensureTasksSchema(sql);
+
+  if (req.method === "GET") {
+    const skills = await listExperienceSkills(sql);
+    send(res, 200, { skills }, origin);
+    return;
+  }
+
+  if (req.method === "PUT") {
+    const body = await readBody(req);
+    const skills = body?.skills;
+    if (!Array.isArray(skills)) {
+      send(res, 400, { error: "Payload inválido: falta skills[]." }, origin);
+      return;
+    }
+    try {
+      const saved = await upsertExperienceSkillsBatch(sql, skills);
+      send(res, 200, { ok: true, skills: saved }, origin);
+    } catch (e) {
+      send(res, 400, { error: e.message || "Skills inválidas." }, origin);
+    }
+    return;
+  }
+
+  send(res, 405, { error: "Method not allowed" }, origin);
+}
+
+async function handleExperienciaItem(req, res, origin, id) {
+  if (!process.env.TASKS_DATABASE_URL) {
+    tasksDbMissing(res, origin);
+    return;
+  }
+  const sql = getTasksSql();
+  await ensureTasksSchema(sql);
+
+  if (req.method === "PUT") {
+    const body = await readBody(req);
+    const payload = { ...(body?.skill ?? body ?? {}), id };
+    try {
+      const skill = await upsertExperienceSkill(sql, payload);
+      send(res, 200, { ok: true, skill }, origin);
+    } catch (e) {
+      send(res, 400, { error: e.message || "Skill inválida." }, origin);
+    }
+    return;
+  }
+
+  if (req.method === "DELETE") {
+    const r = await deleteExperienceSkill(sql, id);
+    if (!r.deleted) {
+      send(res, 404, { error: "Skill não encontrada.", id }, origin);
+      return;
+    }
+    send(res, 200, { ok: true, id }, origin);
+    return;
+  }
+
+  send(res, 405, { error: "Method not allowed" }, origin);
+}
+
 async function handleNotifyTasks(req, res, origin, url) {
   const auth = authorizeNotify(req);
   if (!auth.ok) {
@@ -538,6 +622,79 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  // Roadmap/marcos GET: só { configured } — antes do authorize global
+  if (
+    (url.pathname === "/api/experiencia/roadmap" ||
+      url.pathname === "/api/experiencia/marcos") &&
+    req.method === "GET"
+  ) {
+    send(res, 200, { configured: experienciaRoadmapConfigured() }, origin);
+    return;
+  }
+
+  // Catálogo PH — GET público (bootstrap Neon se vazio)
+  if (url.pathname === "/api/experiencia/catalog" && req.method === "GET") {
+    try {
+      const sql = getTasksSql();
+      await ensureTasksSchema(sql);
+      const kind = (url.searchParams.get("kind") || "").trim();
+      const q = (url.searchParams.get("q") || "").trim();
+      const result = await getCatalogPages(sql, { kind, q, bootstrap: true });
+      if (!result.ok) {
+        send(res, 502, { error: result.error }, origin);
+        return;
+      }
+      send(
+        res,
+        200,
+        {
+          ok: true,
+          source: result.source,
+          bootstrapped: result.bootstrapped,
+          syncedAt: result.syncedAt,
+          counts: result.counts,
+          items: result.items,
+        },
+        origin,
+      );
+    } catch (e) {
+      send(res, 500, { error: e.message || "Erro interno" }, origin);
+    }
+    return;
+  }
+  const catalogRoadmap = url.pathname.match(/^\/api\/experiencia\/catalog\/([^/]+)$/);
+  if (catalogRoadmap && req.method === "GET") {
+    const sub = decodeURIComponent(catalogRoadmap[1]);
+    if (sub === "sync") {
+      send(res, 405, { error: "Use POST /api/experiencia/catalog/sync" }, origin);
+      return;
+    }
+    try {
+      const sql = getTasksSql();
+      await ensureTasksSchema(sql);
+      const result = await getOfficialRoadmap(sql, sub);
+      if (!result.ok) {
+        send(res, 502, { error: result.error }, origin);
+        return;
+      }
+      send(
+        res,
+        200,
+        {
+          ok: true,
+          source: result.source,
+          bootstrapped: result.bootstrapped,
+          syncedAt: result.syncedAt,
+          roadmap: result.roadmap,
+        },
+        origin,
+      );
+    } catch (e) {
+      send(res, 500, { error: e.message || "Erro interno" }, origin);
+    }
+    return;
+  }
+
   const auth = authorize(req);
   if (!auth.ok) {
     send(res, auth.status, { error: auth.error }, origin);
@@ -574,6 +731,106 @@ const server = createServer(async (req, res) => {
     const oneProject = url.pathname.match(/^\/api\/projects\/([^/]+)$/);
     if (oneProject) {
       await handleProjectItem(req, res, origin, decodeURIComponent(oneProject[1]));
+      return;
+    }
+    if (url.pathname === "/api/experiencia") {
+      await handleExperienciaCollection(req, res, origin);
+      return;
+    }
+    if (url.pathname === "/api/experiencia/catalog/sync" && req.method === "POST") {
+      const sql = getTasksSql();
+      await ensureTasksSchema(sql);
+      const body = await readBody(req).catch(() => ({}));
+      const list = await syncCatalogList(sql);
+      if (!list.ok) {
+        send(res, 502, { error: list.error }, origin);
+        return;
+      }
+      const slugs = Array.isArray(body?.slugs)
+        ? body.slugs.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 20)
+        : [];
+      const roadmaps = [];
+      for (const s of slugs) {
+        const r = await syncOfficialRoadmap(sql, s);
+        if (r.ok) roadmaps.push(r.roadmap);
+      }
+      send(
+        res,
+        200,
+        {
+          ok: true,
+          source: "ph",
+          syncedAt: list.syncedAt,
+          itemCount: list.itemCount,
+          counts: list.counts,
+          roadmaps,
+        },
+        origin,
+      );
+      return;
+    }
+
+    if (url.pathname === "/api/experiencia/roadmap" && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}));
+      const result = await generatePortfolioRoadmap({
+        skills: body?.skills,
+        mode: body?.mode === "skill" ? "skill" : "portfolio",
+      });
+      if (!result.ok) {
+        send(
+          res,
+          result.configured === false ? 503 : 502,
+          { error: result.error, configured: result.configured !== false },
+          origin,
+        );
+        return;
+      }
+      send(res, 200, { ok: true, roadmap: result.roadmap }, origin);
+      return;
+    }
+    if (url.pathname === "/api/experiencia/marcos" && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}));
+      const result = await generateSkillMarcos({
+        skill: body?.skill ?? body?.skills?.[0],
+      });
+      if (!result.ok) {
+        send(
+          res,
+          result.configured === false ? 503 : 502,
+          { error: result.error, configured: result.configured !== false },
+          origin,
+        );
+        return;
+      }
+      send(
+        res,
+        200,
+        {
+          ok: true,
+          marcos: result.marcos,
+          skillId: result.skillId,
+          generatedAt: result.generatedAt,
+        },
+        origin,
+      );
+      return;
+    }
+    if (
+      url.pathname === "/api/experiencia/roadmap" ||
+      url.pathname === "/api/experiencia/marcos"
+    ) {
+      send(res, 405, { error: "Method not allowed" }, origin);
+      return;
+    }
+    const oneXp = url.pathname.match(/^\/api\/experiencia\/([^/]+)$/);
+    if (oneXp) {
+      const xpId = decodeURIComponent(oneXp[1]);
+      // Rotas reservadas — não são skill ids
+      if (xpId === "catalog" || xpId === "roadmap" || xpId === "marcos" || xpId === "sync") {
+        send(res, 404, { error: `Rota Experiência em falta: ${xpId}` }, origin);
+        return;
+      }
+      await handleExperienciaItem(req, res, origin, xpId);
       return;
     }
     if (url.pathname === "/api/plural/status" && req.method === "GET") {
@@ -668,6 +925,6 @@ server.listen(PORT, "127.0.0.1", () => {
   const tasks = process.env.TASKS_DATABASE_URL ? "tasks OK" : "tasks SEM TASKS_DATABASE_URL";
   const plural = pluralLinked() ? "plural OK" : "plural SEM PLURAL_API_*";
   console.log(
-    `PH API (Neon) em http://127.0.0.1:${PORT}/api/state · /api/tasks · /api/routines · /api/projects · /api/plural · /api/notify/tasks (${tasks}; ${plural})`,
+    `PH API (Neon) em http://127.0.0.1:${PORT}/api/state · /api/tasks · /api/routines · /api/projects · /api/experiencia · /api/plural · /api/notify/tasks (${tasks}; ${plural})`,
   );
 });

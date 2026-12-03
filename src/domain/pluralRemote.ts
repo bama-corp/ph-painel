@@ -44,6 +44,21 @@ export function pluralConfigured() {
   return linkedKnown;
 }
 
+/** Mensagens de rede do browser → texto útil no painel. */
+export function humanizePluralError(reason: string) {
+  const m = (reason || "").trim();
+  const low = m.toLowerCase();
+  if (
+    low === "fetch failed" ||
+    low.includes("failed to fetch") ||
+    low.includes("networkerror") ||
+    low.includes("load failed")
+  ) {
+    return "Rede: API PH (:8788) ou Plural (:3001) inacessível. Reinicia o Vite/API e confirma que o Plural está a correr.";
+  }
+  return m || "Falha desconhecida no sync Plural.";
+}
+
 export function setPluralLinkedKnown(linked: boolean) {
   linkedKnown = linked;
 }

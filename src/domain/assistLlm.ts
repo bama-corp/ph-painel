@@ -174,7 +174,7 @@ function mapIntentToTurn(
   }
 
   if (intent.intent === "clarify" && intent.clarifyQuestion) {
-    return { type: "info", text: `${intent.clarifyQuestion}\n\n— Assistente` };
+    return { type: "info", text: `${intent.clarifyQuestion}\n\n— Auto` };
   }
 
   if (

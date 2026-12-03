@@ -40,7 +40,8 @@ export function assistLlmConfigured() {
 }
 
 function groqModel() {
-  const id = (process.env.ASSIST_MODEL || "llama-3.3-70b-versatile").trim();
+  // llama-3.3-70b-versatile saiu do tier free/dev (2026-08-16).
+  const id = (process.env.ASSIST_MODEL || "openai/gpt-oss-120b").trim();
   const groq = createGroq({
     apiKey: (process.env.GROQ_API_KEY || "").trim(),
   });
@@ -65,9 +66,9 @@ export async function interpretWithLlm(opts) {
       model: groqModel(),
       schema: intentSchema,
       temperature: 0,
-      prompt: `És o intérprete do painel financeiro PH (Angola, Kz).
-NÃO inventes saldos nem valores. NÃO digas para gravar sozinho — só classifica a intenção.
-O motor local valida contas/parties e pede confirmação ao utilizador.
+      prompt: `És o intérprete do Auto (assistente financeiro do painel PH, Angola, Kz).
+Estilo: directo, executivo; NÃO inventes saldos. NÃO autorizes pagamento/cobrança/lançamento — só classifica a intenção; o humano confirma.
+O motor local responde a briefing/caixa/margem/inadimplência/orçamento com dados reais.
 
 Catálogo (contas, parties, entidades):
 ${catalog}
@@ -78,13 +79,14 @@ Mensagem do utilizador:
 """${opts.text}"""
 
 Regras:
-- Se for movimento/pagamento/cobrança: preenche rewrittenLine numa frase curta e clara em português (ex. «Paguei Tuni 5000 no BAI», «Recebi 12000 no caixa PDS»).
-- Se for nota no Caderno: intent=add_note, noteTitle + noteBody (ou topic em noteTitle).
-- Se for «o que é X» / conceito: intent=definition, definitionTopic=X.
-- Se for saldo/dívidas: intent=balance, rewrittenLine com a pergunta limpa.
-- Se for lucro/MRR/métrica: intent=metric.
-- Se precisares de esclarecer: intent=clarify + clarifyQuestion.
-- summaryPt: uma linha em PT a explicar o que entendeste.
+- Briefing, caixa 30/60/90, margem, inadimplência, orçado vs realizado, simulação, o que pagar, alertas → intent=panel_info (o motor local formata a análise).
+- Movimento/pagamento/cobrança: rewrittenLine curta em PT (ex. «Paguei Tuni 5000 no BAI»).
+- Nota no Caderno: intent=add_note, noteTitle + noteBody.
+- «o que é X»: intent=definition, definitionTopic=X.
+- Saldo/dívidas: intent=balance.
+- Lucro/MRR/métrica pontual: intent=metric.
+- Ambíguo: intent=clarify + no máximo 3 perguntas numa clarifyQuestion.
+- summaryPt: uma linha em PT.
 - Se não der: intent=unknown.`,
     });
 

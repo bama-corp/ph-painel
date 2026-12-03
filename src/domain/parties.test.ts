@@ -43,9 +43,10 @@ describe("Passo 5 — parties / dívidas", () => {
   it("Lenu custody: pagamento reduz custódia sem misturar ownership", () => {
     const s = seedState();
     const before = partyOf(s, "lenu");
+    // Lenu está em ATLANTICO (heldInAccountId); STAND não tem liquidez para 37 600.
     const r = applyPartyPayment(s, {
       partyId: "lenu",
-      accountId: "stand",
+      accountId: "atlantico",
       amount: 37_600,
       id: "pay-lenu",
     });

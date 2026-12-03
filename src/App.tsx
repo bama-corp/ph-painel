@@ -1,7 +1,9 @@
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { Shell } from "./ui/Shell";
+import { ExperienciaShell } from "./ui/ExperienciaShell";
 import { TasksShell } from "./ui/TasksShell";
 import { PomodoroProvider } from "./domain/pomodoroStore";
+import { ExperienciaProvider } from "./domain/experienciaStore";
 import { ProjectsProvider } from "./domain/projectsStore";
 import { RoutinesProvider } from "./domain/routinesStore";
 import { StoreProvider } from "./domain/store";
@@ -9,6 +11,8 @@ import { TasksProvider } from "./domain/tasksStore";
 import { ConfirmProvider } from "./ui/ConfirmDialog";
 import { RequireAuth } from "./ui/RequireAuth";
 import { Hub } from "./pages/Hub";
+import { Experiencia } from "./pages/Experiencia";
+import { ExperienciaBiblioteca } from "./pages/ExperienciaBiblioteca";
 import { Projectos } from "./pages/Projectos";
 import { Login } from "./pages/Login";
 import { Tarefas } from "./pages/Tarefas";
@@ -22,6 +26,7 @@ import { Orcamento } from "./pages/Orcamento";
 import { Contas } from "./pages/Contas";
 import { Cw } from "./pages/Cw";
 import { Rove } from "./pages/Rove";
+import { Analytics } from "./pages/Analytics";
 import { Movimentos } from "./pages/Movimentos";
 import { Empresa } from "./pages/Empresa";
 import { Decisao } from "./pages/Decisao";
@@ -39,7 +44,9 @@ function WorkLayout() {
   return (
     <TasksProvider>
       <ProjectsProvider>
-        <Outlet />
+        <ExperienciaProvider>
+          <Outlet />
+        </ExperienciaProvider>
       </ProjectsProvider>
     </TasksProvider>
   );
@@ -74,6 +81,12 @@ function ProtectedApp() {
           </Route>
           <Route path="/projectos" element={<Projectos />} />
           <Route path="/projectos/:id" element={<Projectos />} />
+          <Route path="/experiencia" element={<ExperienciaShell />}>
+            <Route index element={<Experiencia />} />
+            <Route path="roadmap" element={<Experiencia />} />
+            <Route path="biblioteca" element={<ExperienciaBiblioteca />} />
+            <Route path="arquivo" element={<Experiencia />} />
+          </Route>
           </Route>
 
           <Route element={<FinanceLayout />}>
@@ -87,6 +100,7 @@ function ProtectedApp() {
             <Route path="/ph" element={<Empresa entity="ph" />} />
             <Route path="/cw" element={<Navigate to="/pds" replace />} />
             <Route path="/rove" element={<Navigate to="/plural" replace />} />
+            <Route path="/analytics" element={<Analytics />} />
             <Route path="/movimentos" element={<Movimentos />} />
             <Route path="/decisao" element={<Decisao />} />
             <Route path="/caderno" element={<Caderno />} />

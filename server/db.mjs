@@ -57,9 +57,11 @@ export async function ensureTasksSchema(sql) {
   await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS bundle TEXT NOT NULL DEFAULT ''`;
   await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS area TEXT NOT NULL DEFAULT ''`;
   await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS project_id TEXT NOT NULL DEFAULT ''`;
+  await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS skill_id TEXT NOT NULL DEFAULT ''`;
   await sql`CREATE INDEX IF NOT EXISTS ph_tasks_entity_idx ON ph_tasks (entity_id)`;
   await sql`CREATE INDEX IF NOT EXISTS ph_tasks_bundle_idx ON ph_tasks (bundle)`;
   await sql`CREATE INDEX IF NOT EXISTS ph_tasks_area_idx ON ph_tasks (area)`;
+  await sql`CREATE INDEX IF NOT EXISTS ph_tasks_skill_idx ON ph_tasks (skill_id)`;
 
   await sql`
     CREATE TABLE IF NOT EXISTS ph_routines (
@@ -95,6 +97,58 @@ export async function ensureTasksSchema(sql) {
     )
   `;
   await sql`CREATE INDEX IF NOT EXISTS ph_projects_status_idx ON ph_projects (status)`;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS ph_experience_skills (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      area TEXT NOT NULL DEFAULT 'geral',
+      level SMALLINT NOT NULL DEFAULT 1,
+      goal TEXT NOT NULL DEFAULT '',
+      active BOOLEAN NOT NULL DEFAULT true,
+      created_at TEXT NOT NULL DEFAULT '',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      last_practiced_at TEXT,
+      logs JSONB NOT NULL DEFAULT '[]'::jsonb
+    )
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS ph_experience_active_idx ON ph_experience_skills (active)`;
+  await sql`ALTER TABLE ph_experience_skills ADD COLUMN IF NOT EXISTS roadmap_source JSONB`;
+  await sql`ALTER TABLE ph_experience_skills ADD COLUMN IF NOT EXISTS goal_target_level SMALLINT`;
+  await sql`ALTER TABLE ph_experience_skills ADD COLUMN IF NOT EXISTS goal_achieved_at TEXT`;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS ph_experience_catalog_items (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      title TEXT NOT NULL,
+      short_title TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      url TEXT NOT NULL DEFAULT '',
+      updated_at_src TEXT,
+      synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS ph_experience_catalog_kind_idx ON ph_experience_catalog_items (kind)`;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS ph_experience_catalog_roadmaps (
+      slug TEXT PRIMARY KEY,
+      title TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      url TEXT NOT NULL DEFAULT '',
+      topics JSONB NOT NULL DEFAULT '[]'::jsonb,
+      synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS ph_experience_catalog_meta (
+      id TEXT PRIMARY KEY DEFAULT 'default',
+      list_synced_at TIMESTAMPTZ,
+      item_count INTEGER NOT NULL DEFAULT 0
+    )
+  `;
 }
 
 const TASK_ENTITIES = new Set(["pessoal", "cw", "rove", "picasso", "ph"]);
@@ -131,6 +185,7 @@ export function validateTaskInput(raw, { requireId = true } = {}) {
   const area = String(raw.area ?? "").trim();
   if (!TASK_AREAS.has(area)) return { ok: false, error: "area inválida." };
   const projectId = String(raw.projectId ?? raw.project_id ?? "").trim().slice(0, 80);
+  const skillId = String(raw.skillId ?? raw.skill_id ?? "").trim().slice(0, 80);
   const subtasks = normalizeSubtasksInput(raw.subtasks);
   return {
     ok: true,
@@ -150,6 +205,7 @@ export function validateTaskInput(raw, { requireId = true } = {}) {
       bundle,
       area,
       projectId,
+      skillId,
       subtasks,
     },
   };
@@ -172,7 +228,7 @@ function normalizeSubtasksInput(raw) {
 export async function listTasks(sql) {
   const rows = await sql`
     SELECT id, entity_id, title, note, status, quadrant, focus_today, at, due,
-           timebox_min, day_block, routine_id, bundle, area, project_id, subtasks, updated_at
+           timebox_min, day_block, routine_id, bundle, area, project_id, skill_id, subtasks, updated_at
     FROM ph_tasks
     ORDER BY at DESC, id DESC
   `;
@@ -196,6 +252,7 @@ function rowToTask(row) {
     bundle: row.bundle ?? "",
     area: row.area ?? "",
     projectId: row.project_id ?? "",
+    skillId: row.skill_id ?? "",
     subtasks: normalizeSubtasksInput(row.subtasks),
     updatedAt:
       row.updated_at instanceof Date
@@ -212,7 +269,7 @@ export async function upsertTask(sql, raw) {
   const rows = await sql`
     INSERT INTO ph_tasks (
       id, entity_id, title, note, status, quadrant, focus_today, at, due,
-      timebox_min, day_block, routine_id, bundle, area, project_id, subtasks, updated_at
+      timebox_min, day_block, routine_id, bundle, area, project_id, skill_id, subtasks, updated_at
     ) VALUES (
       ${t.id},
       ${t.entityId},
@@ -229,6 +286,7 @@ export async function upsertTask(sql, raw) {
       ${t.bundle || ""},
       ${t.area || ""},
       ${t.projectId || ""},
+      ${t.skillId || ""},
       ${subtasksJson}::jsonb,
       now()
     )
@@ -247,10 +305,11 @@ export async function upsertTask(sql, raw) {
       bundle = EXCLUDED.bundle,
       area = EXCLUDED.area,
       project_id = EXCLUDED.project_id,
+      skill_id = EXCLUDED.skill_id,
       subtasks = EXCLUDED.subtasks,
       updated_at = now()
     RETURNING id, entity_id, title, note, status, quadrant, focus_today, at, due,
-              timebox_min, day_block, routine_id, bundle, area, project_id, subtasks, updated_at
+              timebox_min, day_block, routine_id, bundle, area, project_id, skill_id, subtasks, updated_at
   `;
   return rowToTask(rows[0]);
 }
@@ -608,4 +667,378 @@ export async function deleteProject(sql, id) {
     RETURNING id
   `;
   return { deleted: rows.length > 0, id: pid };
+}
+
+function normalizeExperienceLogs(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const note = String(item.note ?? "").trim() || "Prática";
+    const at = String(item.at ?? "").trim() || new Date().toISOString().slice(0, 10);
+    const minutes = Math.max(0, Math.round(Number(item.minutes) || 0));
+    const id = String(item.id ?? "").trim() || `log-${out.length}`;
+    const levelAfter = item.levelAfter !== undefined ? Number(item.levelAfter) : undefined;
+    const log = { id, at, minutes, note };
+    if (levelAfter !== undefined && Number.isFinite(levelAfter)) {
+      log.levelAfter = Math.min(5, Math.max(1, Math.round(levelAfter)));
+    }
+    out.push(log);
+    if (out.length >= 100) break;
+  }
+  return out;
+}
+
+/** @returns {{ ok: true, skill: object } | { ok: false, error: string }} */
+export function validateExperienceSkillInput(raw, { requireId = true } = {}) {
+  if (!raw || typeof raw !== "object") return { ok: false, error: "Skill inválida." };
+  const id = String(raw.id ?? "").trim();
+  if (requireId && !id) return { ok: false, error: "id obrigatório." };
+  const name = String(raw.name ?? "").trim();
+  if (!name) return { ok: false, error: "name obrigatório." };
+  let level = Math.round(Number(raw.level) || 1);
+  if (level < 1) level = 1;
+  if (level > 5) level = 5;
+  const today = new Date().toISOString().slice(0, 10);
+  const createdAt = String(raw.createdAt ?? raw.created_at ?? today).trim() || today;
+  const updatedAt =
+    String(raw.updatedAt ?? raw.updated_at ?? "").trim() || new Date().toISOString();
+  const lastRaw = raw.lastPracticedAt ?? raw.last_practiced_at;
+  const srcRaw = raw.roadmapSource ?? raw.roadmap_source;
+  let roadmapSource = null;
+  if (srcRaw && typeof srcRaw === "object") {
+    const kind = srcRaw.kind;
+    if (kind === "roadmap" || kind === "project" || kind === "guide") {
+      const slug = String(srcRaw.slug ?? srcRaw.id ?? "").trim();
+      const title = String(srcRaw.title ?? "").trim();
+      if (slug && title) {
+        roadmapSource = {
+          kind,
+          slug,
+          title,
+          url: String(srcRaw.url ?? "").trim(),
+        };
+      }
+    }
+  }
+  return {
+    ok: true,
+    skill: {
+      id: id || undefined,
+      name,
+      area: String(raw.area ?? "geral").trim() || "geral",
+      level,
+      goal: String(raw.goal ?? "").trim(),
+      goalTargetLevel: (() => {
+        const rawT = raw.goalTargetLevel ?? raw.goal_target_level;
+        if (rawT === null || rawT === undefined || rawT === "") return null;
+        let t = Math.round(Number(rawT) || 0);
+        if (t < 1 || t > 5) return null;
+        return t;
+      })(),
+      goalAchievedAt: (() => {
+        const a = raw.goalAchievedAt ?? raw.goal_achieved_at;
+        return a ? String(a) : null;
+      })(),
+      roadmapSource,
+      active: raw.active !== false,
+      createdAt,
+      updatedAt,
+      lastPracticedAt: lastRaw ? String(lastRaw) : null,
+      logs: normalizeExperienceLogs(raw.logs),
+    },
+  };
+}
+
+function rowToExperienceSkill(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    area: row.area ?? "geral",
+    level: Number(row.level ?? 1),
+    goal: row.goal ?? "",
+    goalTargetLevel:
+      row.goal_target_level === null || row.goal_target_level === undefined
+        ? null
+        : Number(row.goal_target_level),
+    goalAchievedAt: row.goal_achieved_at ?? null,
+    roadmapSource: row.roadmap_source ?? null,
+    active: row.active !== false,
+    createdAt: row.created_at ?? "",
+    updatedAt:
+      row.updated_at instanceof Date
+        ? row.updated_at.toISOString()
+        : String(row.updated_at ?? ""),
+    lastPracticedAt: row.last_practiced_at ?? null,
+    logs: normalizeExperienceLogs(row.logs),
+  };
+}
+
+export async function listExperienceSkills(sql) {
+  const rows = await sql`
+    SELECT id, name, area, level, goal, goal_target_level, goal_achieved_at, roadmap_source, active, created_at, updated_at, last_practiced_at, logs
+    FROM ph_experience_skills
+    ORDER BY name ASC, id ASC
+  `;
+  return rows.map(rowToExperienceSkill);
+}
+
+export async function upsertExperienceSkill(sql, raw) {
+  const v = validateExperienceSkillInput(raw, { requireId: true });
+  if (!v.ok) throw new Error(v.error);
+  const s = v.skill;
+  const logsJson = JSON.stringify(s.logs ?? []);
+  const sourceJson = s.roadmapSource ? JSON.stringify(s.roadmapSource) : null;
+  const rows = await sql`
+    INSERT INTO ph_experience_skills (
+      id, name, area, level, goal, goal_target_level, goal_achieved_at, roadmap_source, active, created_at, updated_at, last_practiced_at, logs
+    ) VALUES (
+      ${s.id},
+      ${s.name},
+      ${s.area},
+      ${s.level},
+      ${s.goal},
+      ${s.goalTargetLevel},
+      ${s.goalAchievedAt},
+      ${sourceJson}::jsonb,
+      ${s.active},
+      ${s.createdAt},
+      now(),
+      ${s.lastPracticedAt},
+      ${logsJson}::jsonb
+    )
+    ON CONFLICT (id) DO UPDATE SET
+      name = EXCLUDED.name,
+      area = EXCLUDED.area,
+      level = EXCLUDED.level,
+      goal = EXCLUDED.goal,
+      goal_target_level = EXCLUDED.goal_target_level,
+      goal_achieved_at = EXCLUDED.goal_achieved_at,
+      roadmap_source = EXCLUDED.roadmap_source,
+      active = EXCLUDED.active,
+      created_at = EXCLUDED.created_at,
+      updated_at = now(),
+      last_practiced_at = EXCLUDED.last_practiced_at,
+      logs = EXCLUDED.logs
+    RETURNING id, name, area, level, goal, goal_target_level, goal_achieved_at, roadmap_source, active, created_at, updated_at, last_practiced_at, logs
+  `;
+  return rowToExperienceSkill(rows[0]);
+}
+
+export async function upsertExperienceSkillsBatch(sql, skills) {
+  if (!Array.isArray(skills)) throw new Error("skills deve ser um array.");
+  const saved = [];
+  for (const raw of skills) {
+    const v = validateExperienceSkillInput(raw, { requireId: true });
+    if (!v.ok) throw new Error(v.error);
+    saved.push(await upsertExperienceSkill(sql, v.skill));
+  }
+  return saved;
+}
+
+export async function deleteExperienceSkill(sql, id) {
+  const sid = String(id || "").trim();
+  if (!sid) throw new Error("id obrigatório.");
+  const rows = await sql`
+    DELETE FROM ph_experience_skills WHERE id = ${sid}
+    RETURNING id
+  `;
+  return { deleted: rows.length > 0, id: sid };
+}
+
+function rowToCatalogItem(row) {
+  return {
+    kind: row.kind,
+    id: row.id,
+    title: row.title ?? "",
+    shortTitle: row.short_title || row.title || "",
+    description: row.description ?? "",
+    url: row.url ?? "",
+    updatedAt: row.updated_at_src ?? null,
+  };
+}
+
+export async function countCatalogItems(sql) {
+  const rows = await sql`SELECT COUNT(*)::int AS n FROM ph_experience_catalog_items`;
+  return Number(rows[0]?.n ?? 0);
+}
+
+export async function listCatalogItems(sql, { kind = "", q = "" } = {}) {
+  const kindFilter = kind === "roadmap" || kind === "project" || kind === "guide" ? kind : "";
+  const qTrim = String(q || "").trim().toLowerCase();
+  let rows;
+  if (kindFilter && qTrim) {
+    const like = `%${qTrim}%`;
+    rows = await sql`
+      SELECT id, kind, title, short_title, description, url, updated_at_src
+      FROM ph_experience_catalog_items
+      WHERE kind = ${kindFilter}
+        AND (
+          LOWER(title) LIKE ${like}
+          OR LOWER(description) LIKE ${like}
+          OR LOWER(id) LIKE ${like}
+        )
+      ORDER BY title ASC, id ASC
+    `;
+  } else if (kindFilter) {
+    rows = await sql`
+      SELECT id, kind, title, short_title, description, url, updated_at_src
+      FROM ph_experience_catalog_items
+      WHERE kind = ${kindFilter}
+      ORDER BY title ASC, id ASC
+    `;
+  } else if (qTrim) {
+    const like = `%${qTrim}%`;
+    rows = await sql`
+      SELECT id, kind, title, short_title, description, url, updated_at_src
+      FROM ph_experience_catalog_items
+      WHERE LOWER(title) LIKE ${like}
+        OR LOWER(description) LIKE ${like}
+        OR LOWER(id) LIKE ${like}
+      ORDER BY title ASC, id ASC
+    `;
+  } else {
+    rows = await sql`
+      SELECT id, kind, title, short_title, description, url, updated_at_src
+      FROM ph_experience_catalog_items
+      ORDER BY title ASC, id ASC
+    `;
+  }
+  return rows.map(rowToCatalogItem);
+}
+
+export async function catalogCounts(sql) {
+  const rows = await sql`
+    SELECT kind, COUNT(*)::int AS n
+    FROM ph_experience_catalog_items
+    GROUP BY kind
+  `;
+  const out = { roadmap: 0, project: 0, guide: 0, total: 0 };
+  for (const r of rows) {
+    if (r.kind === "roadmap" || r.kind === "project" || r.kind === "guide") {
+      out[r.kind] = Number(r.n || 0);
+      out.total += Number(r.n || 0);
+    }
+  }
+  return out;
+}
+
+export async function getCatalogMeta(sql) {
+  const rows = await sql`
+    SELECT id, list_synced_at, item_count
+    FROM ph_experience_catalog_meta
+    WHERE id = 'default'
+    LIMIT 1
+  `;
+  if (!rows[0]) return { listSyncedAt: null, itemCount: 0 };
+  const at = rows[0].list_synced_at;
+  return {
+    listSyncedAt:
+      at instanceof Date ? at.toISOString() : at ? String(at) : null,
+    itemCount: Number(rows[0].item_count ?? 0),
+  };
+}
+
+/** @param {object[]} items normalized catalog items */
+export async function replaceCatalogItems(sql, items) {
+  if (!Array.isArray(items)) throw new Error("items deve ser um array.");
+  const seen = new Set();
+  const clean = [];
+  for (const raw of items) {
+    if (!raw || typeof raw !== "object") continue;
+    const id = String(raw.id || "").trim();
+    const kind = raw.kind;
+    const title = String(raw.title || "").trim();
+    if (!id || !title || seen.has(id)) continue;
+    if (kind !== "roadmap" && kind !== "project" && kind !== "guide") continue;
+    seen.add(id);
+    clean.push({
+      id,
+      kind,
+      title,
+      shortTitle: String(raw.shortTitle || title).trim(),
+      description: String(raw.description || "").trim(),
+      url: String(raw.url || "").trim(),
+      updatedAt: raw.updatedAt ? String(raw.updatedAt) : null,
+    });
+  }
+
+  // Replace atómico: limpa e reinsere em lotes (evita N round-trips e corridas)
+  await sql`DELETE FROM ph_experience_catalog_items`;
+  const chunkSize = 80;
+  for (let i = 0; i < clean.length; i += chunkSize) {
+    const chunk = clean.slice(i, i + chunkSize).map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      title: item.title,
+      short_title: item.shortTitle,
+      description: item.description,
+      url: item.url,
+      updated_at_src: item.updatedAt,
+    }));
+    if (chunk.length === 0) continue;
+    await sql`INSERT INTO ph_experience_catalog_items ${sql(chunk)}`;
+  }
+
+  const count = await countCatalogItems(sql);
+  await sql`
+    INSERT INTO ph_experience_catalog_meta (id, list_synced_at, item_count)
+    VALUES ('default', now(), ${count})
+    ON CONFLICT (id) DO UPDATE SET
+      list_synced_at = EXCLUDED.list_synced_at,
+      item_count = EXCLUDED.item_count
+  `;
+  return { itemCount: count };
+}
+
+export async function getCatalogRoadmap(sql, slug) {
+  const id = String(slug || "").trim();
+  if (!id) return null;
+  const rows = await sql`
+    SELECT slug, title, description, url, topics, synced_at
+    FROM ph_experience_catalog_roadmaps
+    WHERE slug = ${id}
+    LIMIT 1
+  `;
+  if (!rows[0]) return null;
+  const r = rows[0];
+  const topics = Array.isArray(r.topics) ? r.topics : [];
+  return {
+    slug: r.slug,
+    title: r.title || r.slug,
+    description: r.description || "",
+    url: r.url || "",
+    topics,
+    syncedAt:
+      r.synced_at instanceof Date
+        ? r.synced_at.toISOString()
+        : r.synced_at
+          ? String(r.synced_at)
+          : null,
+  };
+}
+
+export async function upsertCatalogRoadmap(sql, detail) {
+  const slug = String(detail?.slug || "").trim();
+  if (!slug) throw new Error("slug obrigatório.");
+  const topicsJson = JSON.stringify(Array.isArray(detail.topics) ? detail.topics : []);
+  await sql`
+    INSERT INTO ph_experience_catalog_roadmaps (
+      slug, title, description, url, topics, synced_at
+    ) VALUES (
+      ${slug},
+      ${String(detail.title || slug).trim()},
+      ${String(detail.description || "").trim()},
+      ${String(detail.url || "").trim()},
+      ${topicsJson}::jsonb,
+      now()
+    )
+    ON CONFLICT (slug) DO UPDATE SET
+      title = EXCLUDED.title,
+      description = EXCLUDED.description,
+      url = EXCLUDED.url,
+      topics = EXCLUDED.topics,
+      synced_at = now()
+  `;
+  return getCatalogRoadmap(sql, slug);
 }

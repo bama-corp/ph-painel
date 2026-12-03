@@ -56,6 +56,8 @@ export type Task = {
   area: TaskArea;
   /** Id em Projectos. Vazio = sem projecto. */
   projectId: string;
+  /** Id em Experiência (skill). Vazio = sem ligação. */
+  skillId: string;
   /** Checklist 1 nível */
   subtasks: TaskSubtask[];
   /** ISO — merge local↔remoto */
@@ -321,6 +323,7 @@ export function createTask(
     bundle?: string;
     area?: TaskArea;
     projectId?: string;
+    skillId?: string;
     subtasks?: TaskSubtask[];
   },
   at = new Date().toISOString().slice(0, 10),
@@ -341,6 +344,7 @@ export function createTask(
     bundle: (draft.bundle ?? "").trim(),
     area: normalizeArea(draft.area),
     projectId: (draft.projectId ?? "").trim(),
+    skillId: (draft.skillId ?? "").trim(),
     subtasks: normalizeSubtasks(draft.subtasks ?? []),
     updatedAt: nowIso(),
   };
@@ -377,6 +381,12 @@ export function coerceTask(x: unknown): Task | null {
         ? t.projectId.trim()
         : typeof t.project_id === "string"
           ? t.project_id.trim()
+          : "",
+    skillId:
+      typeof t.skillId === "string"
+        ? t.skillId.trim()
+        : typeof t.skill_id === "string"
+          ? t.skill_id.trim()
           : "",
     subtasks: normalizeSubtasks(t.subtasks),
     updatedAt,

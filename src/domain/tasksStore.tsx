@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { notifyExperienceTaskDone } from "./experienciaBridge";
 import type { EntityId } from "./types";
 import {
   createTask,
@@ -49,6 +50,7 @@ type TaskDraft = {
   bundle?: string;
   area?: Task["area"];
   projectId?: string;
+  skillId?: string;
 };
 
 export type TasksSyncStatus = "local" | "loading" | "synced" | "saving" | "error" | "offline";
@@ -57,7 +59,7 @@ type TasksApi = {
   tasks: Task[];
   syncStatus: TasksSyncStatus;
   syncError: string;
-  add: (draft: TaskDraft) => { ok: true } | { ok: false; reason: string };
+  add: (draft: TaskDraft) => { ok: true; id: string } | { ok: false; reason: string };
   setStatus: (id: string, status: TaskStatus) => { ok: true } | { ok: false; reason: string };
   setQuadrant: (id: string, quadrant: TaskQuadrant) => void;
   toggleFocusToday: (id: string) => { ok: true } | { ok: false; reason: string };
@@ -77,6 +79,7 @@ type TasksApi = {
         | "bundle"
         | "area"
         | "projectId"
+        | "skillId"
         | "subtasks"
       >
     >,
@@ -337,7 +340,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       }
       const created = createTask({ ...draft, title }, draft.at);
       persist([created, ...tasks], [created.id]);
-      return { ok: true };
+      return { ok: true, id: created.id };
     },
     [persist, tasks],
   );
@@ -358,6 +361,14 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       }
       const next = tasks.map((t) => (t.id === id ? touchTask({ ...t, status }) : t));
       persist(next, [id]);
+      if (status === "feita" && target.status !== "feita" && target.skillId) {
+        notifyExperienceTaskDone({
+          taskId: target.id,
+          skillId: target.skillId,
+          title: target.title,
+          timeboxMin: target.timeboxMin,
+        });
+      }
       return { ok: true };
     },
     [persist, tasks],
@@ -401,6 +412,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           reason: `WIP Executar cheio (${WIP_EXECUTAR_LIMIT}). Conclui ou move uma antes.`,
         };
       }
+      const nextStatus = patch.status !== undefined ? patch.status : target.status;
       const next = tasks.map((t) =>
         t.id === id
           ? touchTask({
@@ -410,18 +422,31 @@ export function TasksProvider({ children }: { children: ReactNode }) {
               due: patch.due !== undefined ? patch.due.trim() : t.due,
               quadrant: patch.quadrant !== undefined ? patch.quadrant : t.quadrant,
               focusToday: patch.focusToday !== undefined ? patch.focusToday : t.focusToday,
-              status: patch.status !== undefined ? patch.status : t.status,
+              status: nextStatus,
               timeboxMin: patch.timeboxMin !== undefined ? patch.timeboxMin : t.timeboxMin,
               dayBlock: patch.dayBlock !== undefined ? patch.dayBlock : t.dayBlock,
               bundle: patch.bundle !== undefined ? patch.bundle.trim() : t.bundle,
               area: patch.area !== undefined ? patch.area : t.area,
               projectId: patch.projectId !== undefined ? patch.projectId.trim() : t.projectId,
+              skillId: patch.skillId !== undefined ? patch.skillId.trim() : t.skillId,
               subtasks:
                 patch.subtasks !== undefined ? normalizeSubtasks(patch.subtasks) : t.subtasks,
             })
           : t,
       );
       persist(next, [id]);
+      if (nextStatus === "feita" && target.status !== "feita") {
+        const skillId = (patch.skillId !== undefined ? patch.skillId : target.skillId).trim();
+        if (skillId) {
+          notifyExperienceTaskDone({
+            taskId: target.id,
+            skillId,
+            title: patch.title !== undefined ? patch.title.trim() : target.title,
+            timeboxMin:
+              patch.timeboxMin !== undefined ? patch.timeboxMin : target.timeboxMin,
+          });
+        }
+      }
       return { ok: true };
     },
     [persist, tasks],

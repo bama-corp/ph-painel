@@ -150,13 +150,14 @@ describe("Passo 7 — fluxo mensal", () => {
 
   it("separa despesas, transferências, investimentos, dívidas, interempresa", () => {
     let s = seedState();
+    const at = `${s.month}-20`;
     const alloc = applyAllocate(s, [{ envelopeId: "operacional", amount: 5000 }]);
     expect(alloc.ok).toBe(true);
     if (!alloc.ok) return;
     s = alloc.state;
 
     const despesa = applyAddMovement(s, {
-      at: "2026-08-20",
+      at,
       kind: "despesa",
       amount: 1000,
       from: { type: "liquidity", id: "bai" },
@@ -169,7 +170,7 @@ describe("Passo 7 — fluxo mensal", () => {
     s = despesa.state;
 
     const tr = applyAddMovement(s, {
-      at: "2026-08-20",
+      at,
       kind: "transferencia",
       amount: 500,
       from: { type: "liquidity", id: "bai" },
@@ -184,7 +185,7 @@ describe("Passo 7 — fluxo mensal", () => {
       partyId: "tuni-pag",
       accountId: "bai",
       amount: 2000,
-      at: "2026-08-20",
+      at,
     });
     expect(pay.ok).toBe(true);
     if (!pay.ok) return;

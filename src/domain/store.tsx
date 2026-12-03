@@ -20,6 +20,7 @@ import {
   applyPluralSummary,
   fetchPluralStatus,
   fetchPluralSummary,
+  humanizePluralError,
   requestPluralServerSync,
 } from "./pluralRemote";
 import { seedState } from "./seed";
@@ -169,30 +170,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         skipPush.current = true;
         setState(remote.state);
         localStorage.setItem(STORAGE_KEY, JSON.stringify(remote.state));
-        await pushRemoteState(remote.state);
         const at = new Date().toISOString();
         setPluralSync({ status: "ok", at, error: null, linked: true });
         return { ok: true };
       }
-    } else if (server.notConfigured) {
+      const reason = humanizePluralError(remote.reason || "Snapshot remoto falhou após sync.");
+      setPluralSync({ status: "error", at: null, error: reason, linked: true });
+      return { ok: false, reason };
+    }
+
+    if (server.notConfigured) {
       setPluralSync({ status: "off", at: null, error: null, linked: false });
       return { ok: false, reason: server.reason };
     }
 
-    // Fallback: apply no browser (dev antigo / sync endpoint indisponível)
+    // Fallback só se o endpoint /sync não existir (deploy antigo).
+    const looksMissing =
+      /404|not found|method not allowed/i.test(server.reason) ||
+      /HTTP 404/i.test(server.reason);
+    if (!looksMissing) {
+      const reason = humanizePluralError(server.reason);
+      setPluralSync({ status: "error", at: null, error: reason, linked: true });
+      return { ok: false, reason };
+    }
+
     const r = await fetchPluralSummary();
     if (!r.ok) {
       if (r.notConfigured) {
         setPluralSync({ status: "off", at: null, error: null, linked: false });
       } else {
+        const reason = humanizePluralError(r.reason);
         setPluralSync({
           status: "error",
           at: null,
-          error: r.reason,
+          error: reason,
           linked: true,
         });
       }
-      return { ok: false, reason: r.reason };
+      return { ok: false, reason: humanizePluralError(r.reason) };
     }
     setState((s) => applyPluralSummary(s, r.summary));
     const at = new Date().toISOString();

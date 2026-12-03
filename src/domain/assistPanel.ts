@@ -17,6 +17,12 @@ import {
   roveMrr,
   partyOf,
 } from "./engine";
+import {
+  answerExecutiveQuestion,
+  isExecutiveQuery,
+  metricBars,
+  metricTable,
+} from "./assistExecutive";
 import { ENTITY } from "./labels";
 import { monthLabel } from "./money";
 import type { AppState, EntityId } from "./types";
@@ -61,11 +67,12 @@ export function isInfoSeekingQuery(text: string): boolean {
   const t = text.trim();
   if (!t || hasMovementVerb(t)) return false;
   const f = fold(t);
+  if (isExecutiveQuery(t)) return true;
   return (
-    /^(quanto|quantos|qual|quais|como\s+estou|como\s+vai|o\s+que|mostra|listar?|diz|explica|resume|resumo|alerta|situacao|estado|mapa|ajuda)\b/.test(
+    /^(quanto|quantos|qual|quais|como\s+estou|como\s+vai|o\s+que|mostra|listar?|diz|explica|resume|resumo|alerta|situacao|estado|mapa|ajuda|briefing|simula)\b/.test(
       f,
     ) ||
-    /\b(quanto|quantos|qual|quais|resumo|alertas?|bolsos?|alocavel|gastavel|patrimonio|custodia|empresas?|clientes?|recorrentes?|movimentos?|fontes?|declarad|mrr|equity|painel)\b/.test(
+    /\b(quanto|quantos|qual|quais|resumo|alertas?|bolsos?|alocavel|gastavel|patrimonio|custodia|empresas?|clientes?|recorrentes?|movimentos?|fontes?|declarad|mrr|equity|painel|caixa|margem|inadimpl|orcado|diretoria)\b/.test(
       f,
     ) ||
     /\?\s*$/.test(t)
@@ -124,22 +131,44 @@ function formatResumo(state: AppState): string {
   const m = cfoMetrics(state);
   const mes = monthLabel(state.month);
   const alerts = buildAlerts(state).filter((a) => a.tone === "bad" || a.tone === "warn");
+  const pds = liquidityByEntity(state, "cw");
+  const plural = liquidityByEntity(state, "rove");
+  const picasso = liquidityByEntity(state, "picasso");
+  const ph = liquidityByEntity(state, "ph");
   const lines = [
-    `Resumo do painel · ${mes}`,
+    `## Resumo · **${mes}**`,
     "",
-    `Liquidez própria: ${fmt(m.liquidezPropria)} Kz`,
-    `Gastável (operacional+lazer): ${fmt(m.gastavel)} Kz`,
-    `Alocável (ainda sem bolso): ${fmt(m.alocavel)} Kz`,
-    `Património líquido: ${fmt(m.patrimonioLiquido)} Kz`,
-    `Custódia (não é teu): ${fmt(m.custodia)} Kz`,
+    metricTable([
+      ["Liquidez própria", `${fmt(m.liquidezPropria)} Kz`],
+      ["Gastável", `${fmt(m.gastavel)} Kz`],
+      ["Alocável", `${fmt(m.alocavel)} Kz`],
+      ["Património líquido", `${fmt(m.patrimonioLiquido)} Kz`],
+      ["Custódia (não é teu)", `${fmt(m.custodia)} Kz`],
+    ]),
     "",
-    `Empresas (caixa): PDS ${fmt(liquidityByEntity(state, "cw"))} · Plural ${fmt(liquidityByEntity(state, "rove"))} · Picasso's ${fmt(liquidityByEntity(state, "picasso"))} · PH ${fmt(liquidityByEntity(state, "ph"))} Kz`,
+    metricBars([
+      { label: "Liquidez própria", value: m.liquidezPropria },
+      { label: "Gastável", value: m.gastavel },
+      { label: "Alocável", value: m.alocavel },
+      { label: "Custódia", value: m.custodia },
+    ]),
+    "",
+    "## Empresas (caixa)",
+    metricTable([
+      ["PDS", `${fmt(pds)} Kz`],
+      ["Plural", `${fmt(plural)} Kz`],
+      ["Picasso's", `${fmt(picasso)} Kz`],
+      ["PH", `${fmt(ph)} Kz`],
+    ]),
   ];
   if (alerts.length) {
-    lines.push("", `Atenção (${alerts.length}):`);
+    lines.push("", `## Atenção (**${alerts.length}**)`, "");
     for (const a of alerts.slice(0, 4)) lines.push(`· ${a.text}`);
   }
-  return lines.join("\n") + "\n\n— Pergunta um tema: bolsos, alertas, Plural, dívidas, lucro esperado…";
+  return (
+    lines.join("\n") +
+    "\n\n— Pergunta um tema: **bolsos**, alertas, Plural, dívidas, lucro esperado…"
+  );
 }
 
 function formatAlertas(state: AppState): string {
@@ -341,19 +370,23 @@ function formatDeclarado(state: AppState): string {
 
 function formatMapa(): string {
   return [
-    "O que podes perguntar",
+    "Auto · o que podes perguntar",
     "",
-    "· Resumo / como estou",
-    "· Alertas",
-    "· Bolsos, alocável, gastável, património",
-    "· Contas, custódia, dívidas, a receber",
-    "· Empresas, lucro esperado/registado, caixa, equity",
-    "· Clientes Plural, MRR",
-    "· Recorrentes, fontes, valores declarados",
-    "· Movimentos do mês",
-    "· Conceitos: «o que é custódia?»",
+    "Análise (formato Situação → Ações):",
+    "· Briefing / saúde financeira / resumo executivo",
+    "· Caixa 30/60/90",
+    "· Porque a margem/lucro caiu",
+    "· Inadimplência / clientes em atraso",
+    "· Orçado vs realizado",
+    "· Simular reduzir 10% das despesas",
+    "· O que pagar esta semana",
+    "· Criar alertas de risco",
     "",
-    "Para registar: diz o que aconteceu com valor — ex. «Recebi 50000 no BAI».",
+    "Números rápidos:",
+    "· Alertas, bolsos, alocável, gastável, património",
+    "· Contas, custódia, empresas, Plural/MRR, fontes",
+    "",
+    "Para registar: «Recebi 50000 no BAI» — eu proponho; tu confirmas.",
   ].join("\n");
 }
 
@@ -399,6 +432,11 @@ function renderTopic(topic: Topic, state: AppState): string {
 export function answerPanelQuestion(text: string, state: AppState): string | null {
   const t = text.trim();
   if (!t || hasMovementVerb(t)) return null;
+
+  // Análise executiva (briefing, caixa 30/60/90, margem, …) antes dos tópicos simples.
+  const exec = answerExecutiveQuestion(t, state);
+  if (exec) return exec;
+
   if (!isInfoSeekingQuery(t) && !/\b(resumo|alertas|bolsos|alocavel|gastavel|patrimonio|mapa|ajuda)\b/i.test(t)) {
     return null;
   }
