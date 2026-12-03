@@ -3,12 +3,13 @@ import {
   corsHeaders,
   ensureTasksSchema,
   getTasksSql,
-} from "../../../server/db.mjs";
+} from "../../server/db.mjs";
 import {
+  getCatalogPages,
   getOfficialRoadmap,
   syncCatalogList,
   syncOfficialRoadmap,
-} from "../../../server/roadmap-sh-catalog.mjs";
+} from "../../server/roadmap-sh-catalog.mjs";
 
 function getOrigin(req) {
   return req.headers?.origin || req.headers?.Origin;
@@ -53,6 +54,24 @@ function readBody(req) {
   });
 }
 
+function catalogSlug(req) {
+  const q = req.query?.slug;
+  if (typeof q === "string" && q) return q === "__list" ? "" : q;
+  if (Array.isArray(q) && q[0]) {
+    const s = String(q[0]);
+    return s === "__list" ? "" : s;
+  }
+  const url = String(req.url || "");
+  const m = url.match(/\/api\/experiencia\/catalog\/([^/?#]+)/);
+  const id = m ? decodeURIComponent(m[1]) : "";
+  return id === "__list" ? "" : id;
+}
+
+/**
+ * GET  /api/experiencia/catalog
+ * GET  /api/experiencia/catalog/:slug   (via rewrite → ?slug=)
+ * POST /api/experiencia/catalog/sync    (via rewrite → ?slug=sync)
+ */
 export default async function handler(req, res) {
   const origin = getOrigin(req);
   if (req.method === "OPTIONS") {
@@ -63,13 +82,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  const raw = req.query?.slug;
-  const slug =
-    typeof raw === "string"
-      ? raw
-      : Array.isArray(raw)
-        ? String(raw[0] || "")
-        : "";
+  const slug = catalogSlug(req);
 
   try {
     const sql = getTasksSql();
@@ -126,11 +139,43 @@ export default async function handler(req, res) {
       return;
     }
 
-    const result = await getOfficialRoadmap(sql, slug);
+    if (slug) {
+      const result = await getOfficialRoadmap(sql, slug);
+      if (!result.ok) {
+        json(res, 502, { error: result.error }, origin);
+        return;
+      }
+      json(
+        res,
+        200,
+        {
+          ok: true,
+          source: result.source,
+          bootstrapped: result.bootstrapped,
+          syncedAt: result.syncedAt,
+          roadmap: result.roadmap,
+        },
+        origin,
+      );
+      return;
+    }
+
+    let kind = "";
+    let q = "";
+    try {
+      const u = new URL(req.url || "/", "http://localhost");
+      kind = (u.searchParams.get("kind") || "").trim();
+      q = (u.searchParams.get("q") || "").trim();
+    } catch {
+      /* ignore */
+    }
+
+    const result = await getCatalogPages(sql, { kind, q, bootstrap: true });
     if (!result.ok) {
       json(res, 502, { error: result.error }, origin);
       return;
     }
+
     json(
       res,
       200,
@@ -139,7 +184,8 @@ export default async function handler(req, res) {
         source: result.source,
         bootstrapped: result.bootstrapped,
         syncedAt: result.syncedAt,
-        roadmap: result.roadmap,
+        counts: result.counts,
+        items: result.items,
       },
       origin,
     );

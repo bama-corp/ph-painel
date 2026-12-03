@@ -13,11 +13,6 @@ import {
   generatePortfolioRoadmap,
   generateSkillMarcos,
 } from "../../server/experiencia-roadmap.mjs";
-import {
-  getCatalogPages,
-  syncCatalogList,
-  syncOfficialRoadmap,
-} from "../../server/roadmap-sh-catalog.mjs";
 
 function getOrigin(req) {
   return req.headers?.origin || req.headers?.Origin;
@@ -84,7 +79,7 @@ async function handleRoadmap(req, res, origin) {
   json(res, 200, { ok: true, roadmap: result.roadmap }, origin);
 }
 
-/** GET|PUT /api/experiencia · PUT|DELETE /api/experiencia/:id · GET|POST …/roadmap */
+/** GET|PUT /api/experiencia · PUT|DELETE /api/experiencia/:id · GET|POST …/roadmap|marcos */
 export default async function handler(req, res) {
   const origin = getOrigin(req);
   if (req.method === "OPTIONS") {
@@ -96,88 +91,13 @@ export default async function handler(req, res) {
   }
 
   const id = skillId(req);
+
+  // Catálogo: api/experiencia/catalog.mjs (não passa por aqui)
   if (id === "catalog") {
-    try {
-      const sql = getTasksSql();
-      await ensureTasksSchema(sql);
-
-      const parts =
-        Array.isArray(req.query?.slug) ? req.query.slug.map(String) : [];
-      const sub = parts[1] || "";
-
-      if (sub === "sync" && req.method === "POST") {
-        const auth = authorize(req);
-        if (!auth.ok) {
-          json(res, auth.status, { error: auth.error }, origin);
-          return;
-        }
-        const body = req.body && typeof req.body === "object" ? req.body : {};
-        const list = await syncCatalogList(sql);
-        if (!list.ok) {
-          json(res, 502, { error: list.error }, origin);
-          return;
-        }
-        const slugs = Array.isArray(body.slugs)
-          ? body.slugs.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 20)
-          : [];
-        const roadmaps = [];
-        for (const s of slugs) {
-          const r = await syncOfficialRoadmap(sql, s);
-          if (r.ok) roadmaps.push(r.roadmap);
-        }
-        json(
-          res,
-          200,
-          {
-            ok: true,
-            source: "ph",
-            syncedAt: list.syncedAt,
-            itemCount: list.itemCount,
-            counts: list.counts,
-            roadmaps,
-          },
-          origin,
-        );
-        return;
-      }
-
-      if (req.method !== "GET") {
-        json(res, 405, { error: "Method not allowed" }, origin);
-        return;
-      }
-      let kind = "";
-      let q = "";
-      try {
-        const u = new URL(req.url || "/", "http://localhost");
-        kind = (u.searchParams.get("kind") || "").trim();
-        q = (u.searchParams.get("q") || "").trim();
-      } catch {
-        /* ignore */
-      }
-      const result = await getCatalogPages(sql, { kind, q, bootstrap: true });
-      if (!result.ok) {
-        json(res, 502, { error: result.error }, origin);
-        return;
-      }
-      json(
-        res,
-        200,
-        {
-          ok: true,
-          source: result.source,
-          bootstrapped: result.bootstrapped,
-          syncedAt: result.syncedAt,
-          counts: result.counts,
-          items: result.items,
-        },
-        origin,
-      );
-    } catch (e) {
-      json(res, 500, { error: e.message || "Erro interno" }, origin);
-    }
+    json(res, 404, { error: "Usa /api/experiencia/catalog" }, origin);
     return;
   }
-  // /api/experiencia/catalog/:slug → catalog/[slug].mjs
+
   if (id === "roadmap") {
     try {
       await handleRoadmap(req, res, origin);
@@ -282,7 +202,7 @@ export default async function handler(req, res) {
       return;
     }
 
-    if (id === "catalog" || id === "roadmap" || id === "marcos" || id === "sync") {
+    if (id === "roadmap" || id === "marcos" || id === "sync") {
       json(res, 404, { error: `Rota Experiência em falta: ${id}` }, origin);
       return;
     }

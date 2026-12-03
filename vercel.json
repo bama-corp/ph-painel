@@ -3,6 +3,8 @@
     { "source": "/api/tasks", "destination": "/api/tasks/__list" },
     { "source": "/api/routines", "destination": "/api/routines/__list" },
     { "source": "/api/projects", "destination": "/api/projects/__list" },
+    { "source": "/api/experiencia/catalog/:slug", "destination": "/api/experiencia/catalog?slug=:slug" },
+    { "source": "/api/experiencia", "destination": "/api/experiencia/__list" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
