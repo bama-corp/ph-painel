@@ -6,6 +6,7 @@ import {
   type CatalogKind,
 } from "../domain/roadmapShCatalog";
 import {
+  CATALOG_PAGE_SIZE,
   fetchExperienciaCatalog,
   fetchExperienciaRoadmapDetail,
   syncExperienciaCatalog,
@@ -19,6 +20,11 @@ import {
   upsertSkillRoadmap,
 } from "../domain/experienciaRoadmap";
 import { useExperiencia } from "../domain/experienciaStore";
+import {
+  draftProjectFromCatalogItem,
+  findProjectByCatalogSlug,
+} from "../domain/projects";
+import { useProjects } from "../domain/projectsStore";
 import { formatDatePt } from "../domain/money";
 import { PageHeader, Section } from "../ui/Page";
 
@@ -41,13 +47,17 @@ function formatSyncedAt(iso: string | null | undefined) {
 export function ExperienciaBiblioteca() {
   const navigate = useNavigate();
   const { state, add } = useExperiencia();
-  const [kind, setKind] = useState<FilterKind>("");
+  const { projects, add: addProject } = useProjects();
+  /** Arranca em Roadmaps — página mais leve que «Todos». */
+  const [kind, setKind] = useState<FilterKind>("roadmap");
   const [q, setQ] = useState("");
   const [qDebounced, setQDebounced] = useState("");
   const [items, setItems] = useState<CatalogItem[]>([]);
+  const [hasMore, setHasMore] = useState(false);
   const [counts, setCounts] = useState({ roadmap: 0, project: 0, guide: 0, total: 0 });
   const [syncedAt, setSyncedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [creatingId, setCreatingId] = useState<string | null>(null);
   const [err, setErr] = useState("");
@@ -65,6 +75,14 @@ export function ExperienciaBiblioteca() {
     return set;
   }, [state.skills]);
 
+  const existingProjectSlugs = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of projects) {
+      if (p.catalogSlug && p.status !== "fechado") set.add(p.catalogSlug);
+    }
+    return set;
+  }, [projects]);
+
   useEffect(() => {
     const t = setTimeout(() => setQDebounced(q.trim()), 280);
     return () => clearTimeout(t);
@@ -78,15 +96,19 @@ export function ExperienciaBiblioteca() {
       const r = await fetchExperienciaCatalog({
         kind: kind || undefined,
         q: qDebounced || undefined,
+        limit: CATALOG_PAGE_SIZE,
+        offset: 0,
       });
       if (cancelled) return;
       setLoading(false);
       if (!r.ok) {
         setErr(r.reason);
         setItems([]);
+        setHasMore(false);
         return;
       }
       setItems(r.items);
+      setHasMore(r.hasMore);
       setCounts(r.counts);
       setSyncedAt(r.syncedAt ?? null);
     })();
@@ -94,6 +116,31 @@ export function ExperienciaBiblioteca() {
       cancelled = true;
     };
   }, [kind, qDebounced, reloadToken]);
+
+  async function onLoadMore() {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    setErr("");
+    const r = await fetchExperienciaCatalog({
+      kind: kind || undefined,
+      q: qDebounced || undefined,
+      limit: CATALOG_PAGE_SIZE,
+      offset: items.length,
+    });
+    setLoadingMore(false);
+    if (!r.ok) {
+      setErr(r.reason);
+      return;
+    }
+    setItems((prev) => {
+      const seen = new Set(prev.map((i) => `${i.kind}:${i.id}`));
+      const extra = r.items.filter((i) => !seen.has(`${i.kind}:${i.id}`));
+      return [...prev, ...extra];
+    });
+    setHasMore(r.hasMore);
+    setCounts(r.counts);
+    setSyncedAt(r.syncedAt ?? null);
+  }
 
   async function onSyncCatalog() {
     setSyncing(true);
@@ -136,7 +183,7 @@ export function ExperienciaBiblioteca() {
       return;
     }
 
-    setCreatingId(`${item.kind}-${item.id}`);
+    setCreatingId(`skill-${item.kind}-${item.id}`);
     setMsg("");
     setErr("");
 
@@ -171,6 +218,53 @@ export function ExperienciaBiblioteca() {
 
     setMsg(`Skill «${draft.name}» criada (nível 1 · Iniciante).`);
     navigate("/experiencia");
+  }
+
+  async function useAsProject(item: CatalogItem) {
+    const existing = findProjectByCatalogSlug(projects, item.id);
+    if (existing) {
+      setMsg(`Já tens o projecto «${existing.name}».`);
+      navigate(`/projectos/${existing.id}`);
+      return;
+    }
+
+    setCreatingId(`proj-${item.kind}-${item.id}`);
+    setMsg("");
+    setErr("");
+
+    let skillId = findActiveSkillByCatalogSlug(state, item.id)?.id ?? "";
+    if (!skillId) {
+      const draft = draftSkillFromCatalogItem(item);
+      const skillR = add(draft);
+      if (skillR.ok) {
+        skillId = skillR.id;
+        if (item.kind === "roadmap") {
+          const detail = await fetchExperienciaRoadmapDetail(item.id);
+          const topicLabels = detail.ok
+            ? detail.roadmap.topics.slice(0, 6).map((t) => ({ id: t.id, label: t.label }))
+            : [];
+          upsertSkillRoadmap(
+            skillR.id,
+            buildStarterSkillRoadmap({
+              skillId: skillR.id,
+              title: item.title,
+              topics: topicLabels,
+              sourceUrl: item.url,
+            }),
+          );
+        }
+      }
+    }
+
+    const draft = draftProjectFromCatalogItem(item);
+    const r = addProject({ ...draft, skillId, status: "activo" });
+    setCreatingId(null);
+    if (!r.ok) {
+      setErr(r.reason);
+      return;
+    }
+    setMsg(`Projecto «${draft.name}» criado no PH.`);
+    navigate(`/projectos/${r.id}`);
   }
 
   return (
@@ -246,15 +340,18 @@ export function ExperienciaBiblioteca() {
         {err ? <p className="mt-2 text-sm text-rust">{err}</p> : null}
       </Section>
 
-      {loading ? (
+      {loading && items.length === 0 ? (
         <p className="mt-10 text-sm text-ink/45">A carregar catálogo…</p>
       ) : items.length === 0 ? (
         <p className="mt-10 text-sm text-ink/45">Nenhum resultado.</p>
       ) : (
-        <ul className="mt-10 space-y-0">
+        <ul className={`mt-10 space-y-0 ${loading ? "opacity-60" : ""}`}>
           {items.map((item) => {
-            const busy = creatingId === `${item.kind}-${item.id}`;
+            const busySkill = creatingId === `skill-${item.kind}-${item.id}`;
+            const busyProj = creatingId === `proj-${item.kind}-${item.id}`;
+            const busy = busySkill || busyProj;
             const already = existingSlugs.has(item.id);
+            const alreadyProj = existingProjectSlugs.has(item.id);
             return (
               <li key={`${item.kind}-${item.id}`} className="border-b border-ink/[0.08] py-6">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -262,6 +359,7 @@ export function ExperienciaBiblioteca() {
                     <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">
                       {CATALOG_KIND_LABEL[item.kind]}
                       {already ? " · já na Experiência" : ""}
+                      {alreadyProj ? " · já em Projectos" : ""}
                     </p>
                     <h3 className="mt-1 font-display text-lg font-semibold text-ink">{item.title}</h3>
                     {item.description ? (
@@ -292,7 +390,19 @@ export function ExperienciaBiblioteca() {
                       disabled={busy}
                       onClick={() => void useAsSkill(item)}
                     >
-                      {busy ? "A criar…" : already ? "Abrir skill" : "Usar essa skill"}
+                      {busySkill ? "A criar…" : already ? "Abrir skill" : "Usar essa skill"}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-xs uppercase tracking-[0.12em] text-copper hover:text-ink disabled:opacity-40"
+                      disabled={busy}
+                      onClick={() => void useAsProject(item)}
+                    >
+                      {busyProj
+                        ? "A criar…"
+                        : alreadyProj
+                          ? "Abrir projecto"
+                          : "Criar projecto PH"}
                     </button>
                   </div>
                 </div>
@@ -321,6 +431,18 @@ export function ExperienciaBiblioteca() {
           })}
         </ul>
       )}
+      {hasMore && items.length > 0 ? (
+        <div className="mt-8 flex justify-center">
+          <button
+            type="button"
+            className="btn-ghost text-sm uppercase tracking-[0.12em]"
+            disabled={loadingMore || loading}
+            onClick={() => void onLoadMore()}
+          >
+            {loadingMore ? "A carregar…" : "Mostrar mais"}
+          </button>
+        </div>
+      ) : null}
     </>
   );
 }

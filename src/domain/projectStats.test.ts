@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createProject } from "./projects";
-import { projectStats } from "./projectStats";
+import { nextActionsAcrossProjects, projectStats } from "./projectStats";
 import { createTask } from "./tasks";
 
 describe("projectStats", () => {
@@ -34,5 +34,28 @@ describe("projectStats", () => {
     expect(s.progressPct).toBe(50);
     expect(s.overdueTasks).toBe(1);
     expect(s.projectOverdue).toBe(true);
+  });
+
+  it("próximas acções no Hub", () => {
+    const a = createProject({ name: "Alpha" });
+    const b = createProject({ name: "Beta", status: "parado" });
+    const tasks = [
+      createTask({
+        title: "Fazer Alpha",
+        entityId: "pessoal",
+        projectId: a.id,
+        status: "para_fazer",
+      }),
+      createTask({
+        title: "Ignorar Beta",
+        entityId: "pessoal",
+        projectId: b.id,
+        status: "para_fazer",
+      }),
+    ];
+    const next = nextActionsAcrossProjects([a, b], tasks, 5);
+    expect(next).toHaveLength(1);
+    expect(next[0]?.project.id).toBe(a.id);
+    expect(next[0]?.task.title).toBe("Fazer Alpha");
   });
 });

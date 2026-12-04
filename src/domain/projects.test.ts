@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { coerceProject, mergeProjects, type Project } from "./projects";
+import {
+  coerceProject,
+  createPhase,
+  draftProjectFromCatalogItem,
+  mergeProjects,
+  phasesProgress,
+  type Project,
+} from "./projects";
 
 function sample(over: Partial<Project> = {}): Project {
   return {
@@ -9,6 +16,9 @@ function sample(over: Partial<Project> = {}): Project {
     status: "activo",
     due: "",
     entityId: "pessoal",
+    skillId: "",
+    phases: [],
+    catalogSlug: "",
     updatedAt: "2026-10-27T10:00:00.000Z",
     ...over,
   };
@@ -34,5 +44,29 @@ describe("projectos", () => {
     const newer = sample({ name: "Casa nova", updatedAt: "2026-10-27T12:00:00.000Z" });
     expect(mergeProjects([newer], [older])[0]?.name).toBe("Casa nova");
     expect(mergeProjects([older], [newer])[0]?.name).toBe("Casa nova");
+  });
+
+  it("skillId / fases / draft Biblioteca", () => {
+    const c = coerceProject({
+      id: "p-2",
+      name: "App",
+      skill_id: "sk-1",
+      catalog_slug: "todo-app",
+      phases: [{ id: "1", title: "MVP", done: true }, { title: "Polish", done: false }],
+    });
+    expect(c?.skillId).toBe("sk-1");
+    expect(c?.catalogSlug).toBe("todo-app");
+    expect(c?.phases).toHaveLength(2);
+    expect(phasesProgress(c!.phases).pct).toBe(50);
+
+    const draft = draftProjectFromCatalogItem({
+      id: "portfolio",
+      title: "Portfolio",
+      description: "Build one",
+      url: "https://roadmap.sh/projects/portfolio",
+    });
+    expect(draft.catalogSlug).toBe("portfolio");
+    expect(draft.phases.length).toBe(3);
+    expect(createPhase("X").title).toBe("X");
   });
 });

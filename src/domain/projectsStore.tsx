@@ -13,6 +13,7 @@ import {
   createProject,
   loadProjects,
   mergeProjects,
+  normalizePhases,
   saveProjects,
   touchProject,
   type Project,
@@ -31,6 +32,9 @@ type ProjectDraft = {
   status?: ProjectStatus;
   due?: string;
   entityId?: EntityId;
+  skillId?: string;
+  phases?: Project["phases"];
+  catalogSlug?: string;
 };
 
 export type ProjectsSyncStatus = "local" | "loading" | "synced" | "saving" | "error" | "offline";
@@ -42,7 +46,9 @@ type ProjectsApi = {
   add: (draft: ProjectDraft) => { ok: true; id: string } | { ok: false; reason: string };
   update: (
     id: string,
-    patch: Partial<Pick<Project, "name" | "note" | "status" | "due" | "entityId">>,
+    patch: Partial<
+      Pick<Project, "name" | "note" | "status" | "due" | "entityId" | "skillId" | "phases" | "catalogSlug">
+    >,
   ) => { ok: true } | { ok: false; reason: string };
   remove: (id: string) => void;
   pushNow: () => Promise<void>;
@@ -248,6 +254,10 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
               status: patch.status !== undefined ? patch.status : p.status,
               due: patch.due !== undefined ? patch.due.trim() : p.due,
               entityId: patch.entityId !== undefined ? patch.entityId : p.entityId,
+              skillId: patch.skillId !== undefined ? patch.skillId.trim() : p.skillId,
+              phases: patch.phases !== undefined ? normalizePhases(patch.phases) : p.phases,
+              catalogSlug:
+                patch.catalogSlug !== undefined ? patch.catalogSlug.trim() : p.catalogSlug,
             })
           : p,
       );

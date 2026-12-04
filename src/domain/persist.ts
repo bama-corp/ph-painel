@@ -12,6 +12,7 @@ import type {
   BudgetLine,
   CostNature,
   IncomeSource,
+  Movement,
   OwnershipClass,
   Party,
   RecurringCost,
@@ -229,7 +230,11 @@ export function migrate(state: AppState): AppState {
     month,
     notes: state.notes ?? [],
     removedPartyIds,
-    movements: state.movements ?? [],
+    movements: (state.movements ?? []).map((m) => {
+      const raw = m as Movement & { project_id?: string };
+      const projectId = String(raw.projectId ?? raw.project_id ?? "").trim();
+      return projectId ? { ...m, projectId } : { ...m, projectId: undefined };
+    }),
     accounts: [...accounts, ...extraAccounts],
     parties: [...parties, ...extraParties],
     assets: (state.assets ?? []).map((a) => ({ ...a, name: rename[a.name] ?? a.name })),
@@ -368,13 +373,18 @@ function migrateBudgetLines(state: AppState): BudgetLine[] {
   if (!Array.isArray(state.budgetLines)) return [];
   return state.budgetLines
     .filter((l) => l && BUDGET_BUCKETS.has(l.bucket as BudgetBucket))
-    .map((l) => ({
-      id: String(l.id || `bl-${Math.random().toString(36).slice(2, 8)}`),
-      bucket: l.bucket as BudgetBucket,
-      name: String(l.name || "Linha").trim() || "Linha",
-      amount: roundKz(Number(l.amount) || 0),
-      active: l.active !== false,
-    }));
+    .map((l) => {
+      const raw = l as BudgetLine & { project_id?: string };
+      const projectId = String(raw.projectId ?? raw.project_id ?? "").trim();
+      return {
+        id: String(l.id || `bl-${Math.random().toString(36).slice(2, 8)}`),
+        bucket: l.bucket as BudgetBucket,
+        name: String(l.name || "Linha").trim() || "Linha",
+        amount: roundKz(Number(l.amount) || 0),
+        active: l.active !== false,
+        ...(projectId ? { projectId } : {}),
+      };
+    });
 }
 
 const INCOME_FREQUENCIES = new Set([

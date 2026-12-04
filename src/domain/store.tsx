@@ -563,6 +563,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!isBudgetBucket(draft.bucket)) return { ok: false as const, reason: "Categoria inválida." };
       if (!(draft.amount >= 0)) return { ok: false as const, reason: "Valor inválido." };
       const id = uid("bl");
+      const projectId = String(draft.projectId ?? "").trim();
       setState((s) => ({
         ...s,
         budgetLines: [
@@ -573,6 +574,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             name,
             amount: roundKz(draft.amount),
             active: draft.active !== false,
+            ...(projectId ? { projectId } : {}),
           },
         ],
       }));
@@ -587,6 +589,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (patch.name !== undefined) next.name = patch.name.trim() || line.name;
           if (patch.amount !== undefined) next.amount = roundKz(patch.amount);
           if (patch.bucket !== undefined && isBudgetBucket(patch.bucket)) next.bucket = patch.bucket;
+          if (patch.projectId !== undefined) {
+            const pid = String(patch.projectId ?? "").trim();
+            if (pid) next.projectId = pid;
+            else delete next.projectId;
+          }
           return next;
         }),
       })),

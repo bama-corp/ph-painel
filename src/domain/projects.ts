@@ -1,6 +1,16 @@
+import { ENTITY } from "./labels";
 import type { EntityId } from "./types";
+import { COMPANIES } from "./types";
 
 export type ProjectStatus = "activo" | "parado" | "fechado";
+
+export type ProjectPhase = {
+  id: string;
+  title: string;
+  /** YYYY-MM-DD. Vazio = sem prazo. */
+  due: string;
+  done: boolean;
+};
 
 export type Project = {
   id: string;
@@ -10,6 +20,12 @@ export type Project = {
   /** YYYY-MM-DD. Vazio = sem prazo. */
   due: string;
   entityId: EntityId;
+  /** Id em Experiência (skill). Vazio = sem ligação. */
+  skillId: string;
+  /** Fases / marcos internos do projecto. */
+  phases: ProjectPhase[];
+  /** Slug da Biblioteca PH, se criado a partir do catálogo. */
+  catalogSlug: string;
   updatedAt: string;
 };
 
@@ -25,6 +41,10 @@ export const PROJECT_STATUSES: ProjectStatus[] = ["activo", "parado", "fechado"]
 
 function uid() {
   return `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function phaseUid() {
+  return `ph-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 export function nowIso() {
@@ -48,6 +68,40 @@ function normalizeEntity(raw: unknown): EntityId {
   return "pessoal";
 }
 
+export function createPhase(title: string, due = "", done = false): ProjectPhase {
+  return { id: phaseUid(), title: title.trim(), due: normalizeDue(due), done };
+}
+
+export function normalizePhases(raw: unknown): ProjectPhase[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ProjectPhase[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const s = item as Record<string, unknown>;
+    const title = typeof s.title === "string" ? s.title.trim() : "";
+    if (!title) continue;
+    const id =
+      typeof s.id === "string" && s.id.trim()
+        ? s.id.trim()
+        : `ph-${out.length}-${Math.random().toString(36).slice(2, 7)}`;
+    out.push({
+      id,
+      title,
+      due: normalizeDue(s.due),
+      done: Boolean(s.done),
+    });
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+
+export function phasesProgress(phases: ProjectPhase[]): { done: number; total: number; pct: number } {
+  const total = phases.length;
+  const done = phases.filter((p) => p.done).length;
+  const pct = total <= 0 ? 0 : Math.round((100 * done) / total);
+  return { done, total, pct };
+}
+
 export function touchProject(p: Project): Project {
   return { ...p, updatedAt: nowIso() };
 }
@@ -58,6 +112,9 @@ export function createProject(draft: {
   status?: ProjectStatus;
   due?: string;
   entityId?: EntityId;
+  skillId?: string;
+  phases?: ProjectPhase[];
+  catalogSlug?: string;
 }): Project {
   return {
     id: uid(),
@@ -66,8 +123,52 @@ export function createProject(draft: {
     status: draft.status ?? "activo",
     due: normalizeDue(draft.due),
     entityId: draft.entityId ?? "pessoal",
+    skillId: (draft.skillId ?? "").trim(),
+    phases: normalizePhases(draft.phases),
+    catalogSlug: (draft.catalogSlug ?? "").trim(),
     updatedAt: nowIso(),
   };
+}
+
+/** Rascunho de projecto a partir de um item da Biblioteca PH. */
+export function draftProjectFromCatalogItem(item: {
+  id: string;
+  title: string;
+  url?: string;
+  description?: string;
+  kind?: string;
+}): {
+  name: string;
+  note: string;
+  entityId: EntityId;
+  catalogSlug: string;
+  phases: ProjectPhase[];
+} {
+  const title = item.title.trim() || item.id;
+  const noteParts = [
+    (item.description ?? "").trim(),
+    item.url ? `Origem: ${item.url}` : "",
+  ].filter(Boolean);
+  return {
+    name: title,
+    note: noteParts.join("\n\n"),
+    entityId: "pessoal",
+    catalogSlug: item.id.trim(),
+    phases: [
+      createPhase("Arranque / definição"),
+      createPhase("Execução"),
+      createPhase("Revisão / fecho"),
+    ],
+  };
+}
+
+export function findProjectByCatalogSlug(
+  projects: Project[],
+  slug: string,
+): Project | undefined {
+  const id = slug.trim();
+  if (!id) return undefined;
+  return projects.find((p) => p.catalogSlug === id && p.status !== "fechado");
 }
 
 export function coerceProject(x: unknown): Project | null {
@@ -89,6 +190,19 @@ export function coerceProject(x: unknown): Project | null {
     status: normalizeStatus(p.status),
     due: normalizeDue(p.due),
     entityId: normalizeEntity(p.entityId ?? p.entity_id),
+    skillId:
+      typeof p.skillId === "string"
+        ? p.skillId.trim()
+        : typeof p.skill_id === "string"
+          ? p.skill_id.trim()
+          : "",
+    phases: normalizePhases(p.phases),
+    catalogSlug:
+      typeof p.catalogSlug === "string"
+        ? p.catalogSlug.trim()
+        : typeof p.catalog_slug === "string"
+          ? p.catalog_slug.trim()
+          : "",
     updatedAt,
   };
 }
@@ -121,4 +235,56 @@ export function mergeProjects(local: Project[], remote: Project[]): Project[] {
 
 export function projectsByStatus(projects: Project[], status: ProjectStatus): Project[] {
   return projects.filter((p) => p.status === status).sort((a, b) => a.name.localeCompare(b.name, "pt"));
+}
+
+/** Nav do shell Projectos — Todos + âmbitos (participação por entidade). */
+export const PROJECT_NAV: {
+  to: string;
+  label: string;
+  entityId: EntityId | "all";
+  end: boolean;
+}[] = [
+  { to: "/projectos", label: "Todos", entityId: "all", end: true },
+  { to: "/projectos/minhas", label: "Minhas", entityId: "pessoal", end: true },
+  ...COMPANIES.map((id) => ({
+    to: `/projectos${ENTITY[id].path}`,
+    label: ENTITY[id].short,
+    entityId: id as EntityId,
+    end: true,
+  })),
+];
+
+const PROJECT_PATH_SEGMENTS = new Set([
+  "minhas",
+  ...COMPANIES.map((id) => ENTITY[id].path.replace(/^\//, "")),
+]);
+
+/** Segmento de URL → filtro de entidade. `undefined` / desconhecido = detalhe. */
+export function entityFromProjectsPath(segment: string | undefined): EntityId | "all" | null {
+  if (!segment) return "all";
+  if (segment === "minhas") return "pessoal";
+  const hit = COMPANIES.find((id) => ENTITY[id].path === `/${segment}`);
+  return hit ?? null;
+}
+
+export function isProjectsNavSegment(segment: string | undefined): boolean {
+  if (!segment) return true;
+  return PROJECT_PATH_SEGMENTS.has(segment);
+}
+
+export function projectsPathFor(entityId: EntityId | "all"): string {
+  if (entityId === "all") return "/projectos";
+  if (entityId === "pessoal") return "/projectos/minhas";
+  return `/projectos${ENTITY[entityId].path}`;
+}
+
+/** Contagem de projectos activos por âmbito (para badges do menu). */
+export function activeProjectCount(
+  projects: Project[],
+  entityId: EntityId | "all",
+): number {
+  return projects.filter(
+    (p) =>
+      p.status === "activo" && (entityId === "all" || p.entityId === entityId),
+  ).length;
 }

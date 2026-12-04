@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../domain/authStore";
 import {
@@ -10,6 +10,10 @@ import {
   updateSkill,
   type HubSkill,
 } from "../domain/hubSkills";
+import { nextActionsAcrossProjects } from "../domain/projectStats";
+import { useProjects } from "../domain/projectsStore";
+import { STATUS_LABEL } from "../domain/tasks";
+import { useTasks } from "../domain/tasksStore";
 import { Mark } from "../ui/Page";
 
 const MODULES = [
@@ -45,12 +49,19 @@ const MODULES = [
 
 export function Hub() {
   const { user, logout, configured } = useAuth();
+  const { projects } = useProjects();
+  const { tasks } = useTasks();
   const navigate = useNavigate();
   const [skills, setSkills] = useState<HubSkill[]>([]);
   const [configOpen, setConfigOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newUrl, setNewUrl] = useState("");
   const [err, setErr] = useState("");
+
+  const projectNext = useMemo(
+    () => nextActionsAcrossProjects(projects, tasks, 5),
+    [projects, tasks],
+  );
 
   useEffect(() => {
     setSkills(loadSkills());
@@ -142,6 +153,44 @@ export function Hub() {
         <p className="mt-5 max-w-sm text-[0.95rem] leading-relaxed text-ink/60">
           Escolhe o módulo.
         </p>
+
+        {projectNext.length > 0 ? (
+          <section className="mt-10 border-t border-ink/15 pt-8" aria-label="Próximas acções">
+            <p className="eyebrow flex items-center gap-2">
+              <Mark tone="copper" />
+              Projectos
+            </p>
+            <h2 className="mt-2 font-display text-[1.35rem] font-semibold tracking-tight text-ink">
+              Próximas acções
+            </h2>
+            <ul className="mt-4 divide-y divide-ink/10 border-y border-ink/10">
+              {projectNext.map(({ project, task }) => (
+                <li key={project.id}>
+                  <Link
+                    to={`/projectos/${project.id}`}
+                    className="block py-3.5 transition-colors hover:bg-wash/40"
+                  >
+                    <p className="text-[0.65rem] uppercase tracking-[0.12em] text-ink/40">
+                      {project.name}
+                    </p>
+                    <p className="mt-1 font-display text-lg tracking-tight text-ink">{task.title}</p>
+                    <p className="mt-0.5 text-xs text-ink/45">
+                      {STATUS_LABEL[task.status]}
+                      {task.due ? ` · prazo ${task.due}` : ""}
+                      {task.focusToday ? " · foco hoje" : ""}
+                    </p>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <Link
+              to="/projectos"
+              className="mt-3 inline-block text-[0.72rem] uppercase tracking-[0.14em] text-ink/40 hover:text-ink"
+            >
+              Ver projectos →
+            </Link>
+          </section>
+        ) : null}
 
         <nav
           className="mt-12 grid gap-0 border-t border-ink/15 sm:grid-cols-2 lg:grid-cols-4"

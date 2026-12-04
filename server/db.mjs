@@ -33,122 +33,135 @@ export async function ensureSchema(sql) {
   `;
 }
 
+/** Evita dezenas de round-trips DDL em cada pedido (Neon serverless). */
+let tasksSchemaPromise = null;
+
 export async function ensureTasksSchema(sql) {
-  await sql`
-    CREATE TABLE IF NOT EXISTS ph_tasks (
-      id TEXT PRIMARY KEY,
-      entity_id TEXT NOT NULL,
-      title TEXT NOT NULL,
-      note TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL,
-      quadrant TEXT NOT NULL DEFAULT '',
-      focus_today BOOLEAN NOT NULL DEFAULT false,
-      at TEXT NOT NULL,
-      due TEXT NOT NULL DEFAULT '',
-      timebox_min INTEGER NOT NULL DEFAULT 0,
-      day_block TEXT NOT NULL DEFAULT '',
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )
-  `;
-  await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS timebox_min INTEGER NOT NULL DEFAULT 0`;
-  await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS day_block TEXT NOT NULL DEFAULT ''`;
-  await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS routine_id TEXT NOT NULL DEFAULT ''`;
-  await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS subtasks JSONB NOT NULL DEFAULT '[]'::jsonb`;
-  await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS bundle TEXT NOT NULL DEFAULT ''`;
-  await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS area TEXT NOT NULL DEFAULT ''`;
-  await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS project_id TEXT NOT NULL DEFAULT ''`;
-  await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS skill_id TEXT NOT NULL DEFAULT ''`;
-  await sql`CREATE INDEX IF NOT EXISTS ph_tasks_entity_idx ON ph_tasks (entity_id)`;
-  await sql`CREATE INDEX IF NOT EXISTS ph_tasks_bundle_idx ON ph_tasks (bundle)`;
-  await sql`CREATE INDEX IF NOT EXISTS ph_tasks_area_idx ON ph_tasks (area)`;
-  await sql`CREATE INDEX IF NOT EXISTS ph_tasks_skill_idx ON ph_tasks (skill_id)`;
+  if (tasksSchemaPromise) return tasksSchemaPromise;
+  tasksSchemaPromise = (async () => {
+    await sql`
+      CREATE TABLE IF NOT EXISTS ph_tasks (
+        id TEXT PRIMARY KEY,
+        entity_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL,
+        quadrant TEXT NOT NULL DEFAULT '',
+        focus_today BOOLEAN NOT NULL DEFAULT false,
+        at TEXT NOT NULL,
+        due TEXT NOT NULL DEFAULT '',
+        timebox_min INTEGER NOT NULL DEFAULT 0,
+        day_block TEXT NOT NULL DEFAULT '',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `;
+    await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS timebox_min INTEGER NOT NULL DEFAULT 0`;
+    await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS day_block TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS routine_id TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS subtasks JSONB NOT NULL DEFAULT '[]'::jsonb`;
+    await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS bundle TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS area TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS project_id TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS skill_id TEXT NOT NULL DEFAULT ''`;
+    await sql`CREATE INDEX IF NOT EXISTS ph_tasks_entity_idx ON ph_tasks (entity_id)`;
+    await sql`CREATE INDEX IF NOT EXISTS ph_tasks_bundle_idx ON ph_tasks (bundle)`;
+    await sql`CREATE INDEX IF NOT EXISTS ph_tasks_area_idx ON ph_tasks (area)`;
+    await sql`CREATE INDEX IF NOT EXISTS ph_tasks_skill_idx ON ph_tasks (skill_id)`;
 
-  await sql`
-    CREATE TABLE IF NOT EXISTS ph_routines (
-      id TEXT PRIMARY KEY,
-      entity_id TEXT NOT NULL,
-      title TEXT NOT NULL,
-      note TEXT NOT NULL DEFAULT '',
-      weekday SMALLINT NOT NULL,
-      timebox_min INTEGER NOT NULL DEFAULT 0,
-      day_block TEXT NOT NULL DEFAULT '',
-      focus_today BOOLEAN NOT NULL DEFAULT false,
-      active BOOLEAN NOT NULL DEFAULT true,
-      sort_order INTEGER NOT NULL DEFAULT 0,
-      last_spawn_ymd TEXT NOT NULL DEFAULT '',
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )
-  `;
-  await sql`ALTER TABLE ph_routines ADD COLUMN IF NOT EXISTS area TEXT NOT NULL DEFAULT ''`;
-  await sql`ALTER TABLE ph_routines ADD COLUMN IF NOT EXISTS starts_at TEXT NOT NULL DEFAULT ''`;
-  await sql`ALTER TABLE ph_routines ADD COLUMN IF NOT EXISTS done_ymd TEXT NOT NULL DEFAULT ''`;
-  await sql`CREATE INDEX IF NOT EXISTS ph_routines_entity_idx ON ph_routines (entity_id)`;
-  await sql`CREATE INDEX IF NOT EXISTS ph_routines_weekday_idx ON ph_routines (weekday)`;
+    await sql`
+      CREATE TABLE IF NOT EXISTS ph_routines (
+        id TEXT PRIMARY KEY,
+        entity_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        weekday SMALLINT NOT NULL,
+        timebox_min INTEGER NOT NULL DEFAULT 0,
+        day_block TEXT NOT NULL DEFAULT '',
+        focus_today BOOLEAN NOT NULL DEFAULT false,
+        active BOOLEAN NOT NULL DEFAULT true,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        last_spawn_ymd TEXT NOT NULL DEFAULT '',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `;
+    await sql`ALTER TABLE ph_routines ADD COLUMN IF NOT EXISTS area TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE ph_routines ADD COLUMN IF NOT EXISTS starts_at TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE ph_routines ADD COLUMN IF NOT EXISTS done_ymd TEXT NOT NULL DEFAULT ''`;
+    await sql`CREATE INDEX IF NOT EXISTS ph_routines_entity_idx ON ph_routines (entity_id)`;
+    await sql`CREATE INDEX IF NOT EXISTS ph_routines_weekday_idx ON ph_routines (weekday)`;
 
-  await sql`
-    CREATE TABLE IF NOT EXISTS ph_projects (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      note TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'activo',
-      due TEXT NOT NULL DEFAULT '',
-      entity_id TEXT NOT NULL DEFAULT 'pessoal',
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )
-  `;
-  await sql`CREATE INDEX IF NOT EXISTS ph_projects_status_idx ON ph_projects (status)`;
+    await sql`
+      CREATE TABLE IF NOT EXISTS ph_projects (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'activo',
+        due TEXT NOT NULL DEFAULT '',
+        entity_id TEXT NOT NULL DEFAULT 'pessoal',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `;
+    await sql`ALTER TABLE ph_projects ADD COLUMN IF NOT EXISTS skill_id TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE ph_projects ADD COLUMN IF NOT EXISTS phases JSONB NOT NULL DEFAULT '[]'::jsonb`;
+    await sql`ALTER TABLE ph_projects ADD COLUMN IF NOT EXISTS catalog_slug TEXT NOT NULL DEFAULT ''`;
+    await sql`CREATE INDEX IF NOT EXISTS ph_projects_status_idx ON ph_projects (status)`;
 
-  await sql`
-    CREATE TABLE IF NOT EXISTS ph_experience_skills (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      area TEXT NOT NULL DEFAULT 'geral',
-      level SMALLINT NOT NULL DEFAULT 1,
-      goal TEXT NOT NULL DEFAULT '',
-      active BOOLEAN NOT NULL DEFAULT true,
-      created_at TEXT NOT NULL DEFAULT '',
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-      last_practiced_at TEXT,
-      logs JSONB NOT NULL DEFAULT '[]'::jsonb
-    )
-  `;
-  await sql`CREATE INDEX IF NOT EXISTS ph_experience_active_idx ON ph_experience_skills (active)`;
-  await sql`ALTER TABLE ph_experience_skills ADD COLUMN IF NOT EXISTS roadmap_source JSONB`;
-  await sql`ALTER TABLE ph_experience_skills ADD COLUMN IF NOT EXISTS goal_target_level SMALLINT`;
-  await sql`ALTER TABLE ph_experience_skills ADD COLUMN IF NOT EXISTS goal_achieved_at TEXT`;
+    await sql`
+      CREATE TABLE IF NOT EXISTS ph_experience_skills (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        area TEXT NOT NULL DEFAULT 'geral',
+        level SMALLINT NOT NULL DEFAULT 1,
+        goal TEXT NOT NULL DEFAULT '',
+        active BOOLEAN NOT NULL DEFAULT true,
+        created_at TEXT NOT NULL DEFAULT '',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        last_practiced_at TEXT,
+        logs JSONB NOT NULL DEFAULT '[]'::jsonb
+      )
+    `;
+    await sql`CREATE INDEX IF NOT EXISTS ph_experience_active_idx ON ph_experience_skills (active)`;
+    await sql`ALTER TABLE ph_experience_skills ADD COLUMN IF NOT EXISTS roadmap_source JSONB`;
+    await sql`ALTER TABLE ph_experience_skills ADD COLUMN IF NOT EXISTS goal_target_level SMALLINT`;
+    await sql`ALTER TABLE ph_experience_skills ADD COLUMN IF NOT EXISTS goal_achieved_at TEXT`;
 
-  await sql`
-    CREATE TABLE IF NOT EXISTS ph_experience_catalog_items (
-      id TEXT PRIMARY KEY,
-      kind TEXT NOT NULL,
-      title TEXT NOT NULL,
-      short_title TEXT NOT NULL DEFAULT '',
-      description TEXT NOT NULL DEFAULT '',
-      url TEXT NOT NULL DEFAULT '',
-      updated_at_src TEXT,
-      synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )
-  `;
-  await sql`CREATE INDEX IF NOT EXISTS ph_experience_catalog_kind_idx ON ph_experience_catalog_items (kind)`;
+    await sql`
+      CREATE TABLE IF NOT EXISTS ph_experience_catalog_items (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        short_title TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL DEFAULT '',
+        url TEXT NOT NULL DEFAULT '',
+        updated_at_src TEXT,
+        synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `;
+    await sql`CREATE INDEX IF NOT EXISTS ph_experience_catalog_kind_idx ON ph_experience_catalog_items (kind)`;
 
-  await sql`
-    CREATE TABLE IF NOT EXISTS ph_experience_catalog_roadmaps (
-      slug TEXT PRIMARY KEY,
-      title TEXT NOT NULL DEFAULT '',
-      description TEXT NOT NULL DEFAULT '',
-      url TEXT NOT NULL DEFAULT '',
-      topics JSONB NOT NULL DEFAULT '[]'::jsonb,
-      synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )
-  `;
+    await sql`
+      CREATE TABLE IF NOT EXISTS ph_experience_catalog_roadmaps (
+        slug TEXT PRIMARY KEY,
+        title TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL DEFAULT '',
+        url TEXT NOT NULL DEFAULT '',
+        topics JSONB NOT NULL DEFAULT '[]'::jsonb,
+        synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `;
 
-  await sql`
-    CREATE TABLE IF NOT EXISTS ph_experience_catalog_meta (
-      id TEXT PRIMARY KEY DEFAULT 'default',
-      list_synced_at TIMESTAMPTZ,
-      item_count INTEGER NOT NULL DEFAULT 0
-    )
-  `;
+    await sql`
+      CREATE TABLE IF NOT EXISTS ph_experience_catalog_meta (
+        id TEXT PRIMARY KEY DEFAULT 'default',
+        list_synced_at TIMESTAMPTZ,
+        item_count INTEGER NOT NULL DEFAULT 0
+      )
+    `;
+  })().catch((err) => {
+    tasksSchemaPromise = null;
+    throw err;
+  });
+  return tasksSchemaPromise;
 }
 
 const TASK_ENTITIES = new Set(["pessoal", "cw", "rove", "picasso", "ph"]);
@@ -573,6 +586,26 @@ function normalizeProjectDue(raw) {
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
 }
 
+function normalizeProjectPhases(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const title = String(item.title ?? "").trim();
+    if (!title) continue;
+    const id = String(item.id ?? "").trim() || `ph-${out.length}`;
+    const dueRaw = String(item.due ?? "").trim();
+    out.push({
+      id,
+      title,
+      due: /^\d{4}-\d{2}-\d{2}$/.test(dueRaw) ? dueRaw : "",
+      done: Boolean(item.done),
+    });
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+
 /** @returns {{ ok: true, project: object } | { ok: false, error: string }} */
 export function validateProjectInput(raw, { requireId = true } = {}) {
   if (!raw || typeof raw !== "object") return { ok: false, error: "Projecto inválido." };
@@ -593,6 +626,9 @@ export function validateProjectInput(raw, { requireId = true } = {}) {
       status,
       due: normalizeProjectDue(raw.due),
       entityId,
+      skillId: String(raw.skillId ?? raw.skill_id ?? "").trim(),
+      phases: normalizeProjectPhases(raw.phases),
+      catalogSlug: String(raw.catalogSlug ?? raw.catalog_slug ?? "").trim(),
     },
   };
 }
@@ -605,6 +641,9 @@ function rowToProject(row) {
     status: row.status,
     due: row.due ?? "",
     entityId: row.entity_id,
+    skillId: row.skill_id ?? "",
+    phases: Array.isArray(row.phases) ? row.phases : [],
+    catalogSlug: row.catalog_slug ?? "",
     updatedAt:
       row.updated_at instanceof Date
         ? row.updated_at.toISOString()
@@ -614,7 +653,7 @@ function rowToProject(row) {
 
 export async function listProjects(sql) {
   const rows = await sql`
-    SELECT id, name, note, status, due, entity_id, updated_at
+    SELECT id, name, note, status, due, entity_id, skill_id, phases, catalog_slug, updated_at
     FROM ph_projects
     ORDER BY name ASC, id ASC
   `;
@@ -625,8 +664,11 @@ export async function upsertProject(sql, raw) {
   const v = validateProjectInput(raw, { requireId: true });
   if (!v.ok) throw new Error(v.error);
   const p = v.project;
+  const phasesJson = JSON.stringify(p.phases);
   const rows = await sql`
-    INSERT INTO ph_projects (id, name, note, status, due, entity_id, updated_at)
+    INSERT INTO ph_projects (
+      id, name, note, status, due, entity_id, skill_id, phases, catalog_slug, updated_at
+    )
     VALUES (
       ${p.id},
       ${p.name},
@@ -634,6 +676,9 @@ export async function upsertProject(sql, raw) {
       ${p.status},
       ${p.due},
       ${p.entityId},
+      ${p.skillId},
+      ${phasesJson}::jsonb,
+      ${p.catalogSlug},
       now()
     )
     ON CONFLICT (id) DO UPDATE SET
@@ -642,8 +687,11 @@ export async function upsertProject(sql, raw) {
       status = EXCLUDED.status,
       due = EXCLUDED.due,
       entity_id = EXCLUDED.entity_id,
+      skill_id = EXCLUDED.skill_id,
+      phases = EXCLUDED.phases,
+      catalog_slug = EXCLUDED.catalog_slug,
       updated_at = now()
-    RETURNING id, name, note, status, due, entity_id, updated_at
+    RETURNING id, name, note, status, due, entity_id, skill_id, phases, catalog_slug, updated_at
   `;
   return rowToProject(rows[0]);
 }
@@ -863,9 +911,16 @@ export async function countCatalogItems(sql) {
   return Number(rows[0]?.n ?? 0);
 }
 
-export async function listCatalogItems(sql, { kind = "", q = "" } = {}) {
+/**
+ * @param {{ kind?: string, q?: string, limit?: number, offset?: number }} [opts]
+ * @returns {Promise<{ items: object[], hasMore: boolean }>}
+ */
+export async function listCatalogItems(sql, { kind = "", q = "", limit = 48, offset = 0 } = {}) {
   const kindFilter = kind === "roadmap" || kind === "project" || kind === "guide" ? kind : "";
   const qTrim = String(q || "").trim().toLowerCase();
+  const take = Math.min(200, Math.max(1, Number(limit) || 48));
+  const skip = Math.max(0, Number(offset) || 0);
+  const fetchN = take + 1;
   let rows;
   if (kindFilter && qTrim) {
     const like = `%${qTrim}%`;
@@ -879,6 +934,7 @@ export async function listCatalogItems(sql, { kind = "", q = "" } = {}) {
           OR LOWER(id) LIKE ${like}
         )
       ORDER BY title ASC, id ASC
+      LIMIT ${fetchN} OFFSET ${skip}
     `;
   } else if (kindFilter) {
     rows = await sql`
@@ -886,6 +942,7 @@ export async function listCatalogItems(sql, { kind = "", q = "" } = {}) {
       FROM ph_experience_catalog_items
       WHERE kind = ${kindFilter}
       ORDER BY title ASC, id ASC
+      LIMIT ${fetchN} OFFSET ${skip}
     `;
   } else if (qTrim) {
     const like = `%${qTrim}%`;
@@ -896,15 +953,19 @@ export async function listCatalogItems(sql, { kind = "", q = "" } = {}) {
         OR LOWER(description) LIKE ${like}
         OR LOWER(id) LIKE ${like}
       ORDER BY title ASC, id ASC
+      LIMIT ${fetchN} OFFSET ${skip}
     `;
   } else {
     rows = await sql`
       SELECT id, kind, title, short_title, description, url, updated_at_src
       FROM ph_experience_catalog_items
       ORDER BY title ASC, id ASC
+      LIMIT ${fetchN} OFFSET ${skip}
     `;
   }
-  return rows.map(rowToCatalogItem);
+  const hasMore = rows.length > take;
+  const slice = hasMore ? rows.slice(0, take) : rows;
+  return { items: slice.map(rowToCatalogItem), hasMore };
 }
 
 export async function catalogCounts(sql) {

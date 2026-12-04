@@ -134,14 +134,18 @@ async function handleCatalog(req, res, origin) {
 
   let kind = "";
   let q = "";
+  let limit = 48;
+  let offset = 0;
   try {
     const u = new URL(req.url || "/", "http://localhost");
     kind = (u.searchParams.get("kind") || "").trim();
     q = (u.searchParams.get("q") || "").trim();
+    limit = Number(u.searchParams.get("limit") || 48) || 48;
+    offset = Number(u.searchParams.get("offset") || 0) || 0;
   } catch {
     /* ignore */
   }
-  const result = await getCatalogPages(sql, { kind, q, bootstrap: true });
+  const result = await getCatalogPages(sql, { kind, q, bootstrap: true, limit, offset });
   if (!result.ok) {
     json(res, 502, { error: result.error }, origin);
     return;
@@ -156,6 +160,9 @@ async function handleCatalog(req, res, origin) {
       syncedAt: result.syncedAt,
       counts: result.counts,
       items: result.items,
+      hasMore: result.hasMore,
+      limit: result.limit,
+      offset: result.offset,
     },
     origin,
   );

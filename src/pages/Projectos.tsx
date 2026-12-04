@@ -1,10 +1,17 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ENTITY } from "../domain/labels";
 import { todayIso } from "../domain/money";
+import { activeSkills } from "../domain/experiencia";
+import { useExperiencia } from "../domain/experienciaStore";
 import {
+  createPhase,
+  entityFromProjectsPath,
+  isProjectsNavSegment,
+  phasesProgress,
   PROJECT_STATUS_LABEL,
   PROJECT_STATUSES,
+  projectsPathFor,
   type Project,
   type ProjectStatus,
 } from "../domain/projects";
@@ -18,17 +25,21 @@ import { useProjects } from "../domain/projectsStore";
 import {
   KANBAN_COLUMNS,
   NEXT_STATUS,
+  QUADRANT_LABEL,
   STATUS_LABEL,
   subtasksProgress,
   type Task,
+  type TaskQuadrant,
   type TaskStatus,
 } from "../domain/tasks";
 import { useTasks } from "../domain/tasksStore";
 import type { EntityId } from "../domain/types";
 import { COMPANIES } from "../domain/types";
 import { useConfirm } from "../ui/ConfirmDialog";
-import { Mark, PageHeader } from "../ui/Page";
+import { EisenhowerMatrix } from "../ui/EisenhowerMatrix";
+import { PageHeader } from "../ui/Page";
 import { Select, type SelectOption } from "../ui/Select";
+import { TaskSubtasks } from "../ui/TaskSubtasks";
 
 const ENTITY_OPTIONS: SelectOption<EntityId>[] = [
   { value: "pessoal", label: "Minhas", tone: "pine" },
@@ -45,22 +56,56 @@ const STATUS_OPTIONS: SelectOption<ProjectStatus>[] = PROJECT_STATUSES.map((s) =
   tone: s === "activo" ? "pine" : s === "parado" ? "copper" : "soft",
 }));
 
+const QUADRANT_OPTIONS: SelectOption<TaskQuadrant>[] = [
+  { value: "", label: "—" },
+  { value: "fazer", label: QUADRANT_LABEL.fazer, tone: "copper" },
+  { value: "agendar", label: QUADRANT_LABEL.agendar, tone: "pine" },
+  { value: "delegar", label: QUADRANT_LABEL.delegar, tone: "moss" },
+  { value: "eliminar", label: QUADRANT_LABEL.eliminar, tone: "rust" },
+];
+
+type DetailView = "lista" | "quadro" | "matriz";
+type CloseTarget = "parado" | "fechado";
+type CloseDisposition = "keep" | "detach" | "done";
+
 export function Projectos() {
-  const { id } = useParams();
-  if (id) return <ProjectoDetalhe id={id} />;
-  return <ProjectosLista />;
+  const { ambito } = useParams();
+  if (ambito && !isProjectsNavSegment(ambito)) {
+    return <ProjectoDetalhe id={ambito} />;
+  }
+  const filterEntity = entityFromProjectsPath(ambito) ?? "all";
+  return <ProjectosLista filterEntity={filterEntity} />;
 }
 
-function ProjectosLista() {
-  const { projects, add, syncStatus, syncError } = useProjects();
+function ProjectosLista({ filterEntity }: { filterEntity: EntityId | "all" }) {
+  const { projects, add } = useProjects();
   const { tasks } = useTasks();
+  const { state: xpState } = useExperiencia();
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
   const [due, setDue] = useState("");
-  const [entityId, setEntityId] = useState<EntityId>("pessoal");
+  const [entityId, setEntityId] = useState<EntityId>(
+    filterEntity === "all" ? "pessoal" : filterEntity,
+  );
+  const [skillId, setSkillId] = useState("");
   const [err, setErr] = useState("");
   const [showForm, setShowForm] = useState(false);
-  const [filterEntity, setFilterEntity] = useState<EntityId | "all">("all");
+
+  const skillOptions: SelectOption<string>[] = useMemo(
+    () => [
+      { value: "", label: "— Sem skill", tone: "soft" },
+      ...activeSkills(xpState).map((s) => ({
+        value: s.id,
+        label: s.name,
+        tone: "moss" as const,
+      })),
+    ],
+    [xpState],
+  );
+
+  useEffect(() => {
+    if (filterEntity !== "all") setEntityId(filterEntity);
+  }, [filterEntity]);
 
   const filtered =
     filterEntity === "all" ? projects : projects.filter((p) => p.entityId === filterEntity);
@@ -70,9 +115,16 @@ function ProjectosLista() {
     items: filtered.filter((p) => p.status === status),
   })).filter((g) => g.items.length > 0 || g.status === "activo");
 
+  const listTitle =
+    filterEntity === "all"
+      ? "Projectos"
+      : filterEntity === "pessoal"
+        ? "Projectos · Minhas"
+        : `Projectos · ${ENTITY[filterEntity].short}`;
+
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const r = add({ name, note, due, entityId, status: "activo" });
+    const r = add({ name, note, due, entityId, skillId, status: "activo" });
     if (!r.ok) {
       setErr(r.reason);
       return;
@@ -80,14 +132,14 @@ function ProjectosLista() {
     setName("");
     setNote("");
     setDue("");
+    setSkillId("");
     setErr("");
     setShowForm(false);
   }
 
   return (
     <div className="page">
-      <ProjectosHead syncStatus={syncStatus} syncError={syncError} />
-      <PageHeader title="Projectos" mark="ink">
+      <PageHeader title={listTitle} mark="ink">
         Gestão de projectos com o que já tens nas Tarefas: progresso, quadro, prazos e Eisenhower.
         Cada projecto é o contentor; as tarefas são o trabalho.
       </PageHeader>
@@ -100,18 +152,6 @@ function ProjectosLista() {
         >
           {showForm ? "Fechar" : "Novo projecto"}
         </button>
-        <label className="flex items-center gap-2 text-sm text-ink/50">
-          <span className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/35">Âmbito</span>
-          <Select
-            value={filterEntity}
-            onChange={setFilterEntity}
-            options={[
-              { value: "all", label: "Todos" },
-              ...ENTITY_OPTIONS,
-            ]}
-            aria-label="Filtrar âmbito"
-          />
-        </label>
       </div>
 
       {showForm ? (
@@ -144,6 +184,14 @@ function ProjectosLista() {
               />
             </label>
             <Select value={entityId} onChange={setEntityId} options={ENTITY_OPTIONS} aria-label="Âmbito" />
+            {skillOptions.length > 1 ? (
+              <Select
+                value={skillId}
+                onChange={setSkillId}
+                options={skillOptions}
+                aria-label="Skill Experiência"
+              />
+            ) : null}
           </div>
           {err ? <p className="text-sm text-rust">{err}</p> : null}
           <button
@@ -225,19 +273,42 @@ function ProjectCard({ project, tasks }: { project: Project; tasks: Task[] }) {
 
 function ProjectoDetalhe({ id }: { id: string }) {
   const { projects, update, remove } = useProjects();
-  const { tasks, add, update: updateTask, setStatus } = useTasks();
+  const { tasks, add, update: updateTask, setStatus, setQuadrant, toggleFocusToday } = useTasks();
+  const { state: xpState } = useExperiencia();
   const confirm = useConfirm();
   const navigate = useNavigate();
   const project = projects.find((p) => p.id === id);
+  const backTo = project ? projectsPathFor(project.entityId) : "/projectos";
   const [title, setTitle] = useState("");
+  const [phaseDraft, setPhaseDraft] = useState("");
   const [err, setErr] = useState("");
-  const [view, setView] = useState<"lista" | "quadro">("lista");
+  const [focusErr, setFocusErr] = useState("");
+  const [view, setView] = useState<DetailView>("lista");
   const [attachId, setAttachId] = useState("");
+  const [selectedId, setSelectedId] = useState<string | undefined>();
+  const [closeTarget, setCloseTarget] = useState<CloseTarget | null>(null);
+
+  const skillOptions: SelectOption<string>[] = useMemo(
+    () => [
+      { value: "", label: "— Sem skill", tone: "soft" },
+      ...activeSkills(xpState).map((s) => ({
+        value: s.id,
+        label: s.name,
+        tone: "moss" as const,
+      })),
+    ],
+    [xpState],
+  );
+  const linkedSkill = project?.skillId
+    ? xpState.skills.find((s) => s.id === project.skillId)
+    : undefined;
+  const phaseStats = project ? phasesProgress(project.phases) : null;
 
   const mine = useMemo(
     () => sortProjectTasks(tasksOfProject(tasks, id)),
     [tasks, id],
   );
+  const openTasks = useMemo(() => mine.filter((t) => t.status !== "feita"), [mine]);
   const stats = project ? projectStats(project, tasks) : null;
   const next = useMemo(() => nextProjectAction(mine), [mine]);
   const attachCandidates = useMemo(() => {
@@ -257,7 +328,6 @@ function ProjectoDetalhe({ id }: { id: string }) {
   if (!project || !stats) {
     return (
       <div className="page">
-        <ProjectosHead />
         <p className="mt-8 text-sm text-ink/55">Este projecto não está na lista.</p>
         <Link to="/projectos" className="mt-4 inline-block border-b border-ink/25 text-sm text-ink/70">
           Voltar
@@ -290,23 +360,49 @@ function ProjectoDetalhe({ id }: { id: string }) {
       title: "Apagar este projecto?",
       body: `«${project?.name ?? ""}» sai da lista. As tarefas ficam, sem projecto.`,
       confirmLabel: "Apagar",
+      danger: true,
     });
     if (!ok || !project) return;
     for (const t of mine) updateTask(t.id, { projectId: "" });
     remove(project.id);
-    navigate("/projectos");
+    navigate(backTo);
   }
 
   function advance(t: Task) {
-    const next = NEXT_STATUS[t.status];
-    if (next) setStatus(t.id, next);
+    const n = NEXT_STATUS[t.status];
+    if (n) setStatus(t.id, n);
     else if (t.status !== "feita") setStatus(t.id, "feita");
+  }
+
+  function requestClose(target: CloseTarget) {
+    if (!project) return;
+    if (openTasks.length === 0) {
+      update(project.id, { status: target });
+      setCloseTarget(null);
+      return;
+    }
+    setCloseTarget(target);
+  }
+
+  function applyClose(disposition: CloseDisposition) {
+    if (!closeTarget || !project) return;
+    if (disposition === "detach") {
+      for (const t of openTasks) updateTask(t.id, { projectId: "" });
+    } else if (disposition === "done") {
+      for (const t of openTasks) setStatus(t.id, "feita");
+    }
+    update(project.id, { status: closeTarget });
+    setCloseTarget(null);
+  }
+
+  function onToggleFocus(t: Task) {
+    const r = toggleFocusToday(t.id);
+    setFocusErr(r.ok ? "" : r.reason);
   }
 
   return (
     <div className="page">
-      <ProjectosHead />
-      <Link to="/projectos" className="text-[0.75rem] uppercase tracking-[0.12em] text-ink/45 hover:text-ink">
+      <Link to={backTo} className="text-[0.75rem] uppercase tracking-[0.12em] text-ink/45 hover:text-ink">
         ← Projectos
       </Link>
 
@@ -334,13 +430,10 @@ function ProjectoDetalhe({ id }: { id: string }) {
             {STATUS_LABEL[next.status]}
             {next.due ? ` · prazo ${next.due}` : ""}
             {next.focusToday ? " · no foco de hoje" : ""}
+            {next.quadrant ? ` · ${QUADRANT_LABEL[next.quadrant]}` : ""}
           </p>
           <div className="mt-3 flex flex-wrap gap-3">
-            <button
-              type="button"
-              className="btn-ghost text-sm"
-              onClick={() => advance(next)}
-            >
+            <button type="button" className="btn-ghost text-sm" onClick={() => advance(next)}>
               Avançar
             </button>
             <button
@@ -368,11 +461,17 @@ function ProjectoDetalhe({ id }: { id: string }) {
             <span className="num">{stats.open}</span>
             <span className="text-sm text-ink/40"> abertas</span>
           </dd>
-          <p className="mt-0.5 text-xs text-ink/40">{stats.done} feitas · {stats.total} no total</p>
+          <p className="mt-0.5 text-xs text-ink/40">
+            {stats.done} feitas · {stats.total} no total
+          </p>
         </div>
         <div>
           <dt className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">Atenção</dt>
-          <dd className={`mt-1 text-xl ${stats.overdueTasks || stats.projectOverdue ? "text-rust" : "text-ink"}`}>
+          <dd
+            className={`mt-1 text-xl ${
+              stats.overdueTasks || stats.projectOverdue ? "text-rust" : "text-ink"
+            }`}
+          >
             {stats.overdueTasks || stats.projectOverdue ? (
               <>
                 <span className="num">{stats.overdueTasks}</span>
@@ -406,7 +505,13 @@ function ProjectoDetalhe({ id }: { id: string }) {
           <span className="mb-1 block text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">Estado</span>
           <Select
             value={project.status}
-            onChange={(status) => update(project.id, { status })}
+            onChange={(status) => {
+              if (status === "parado" || status === "fechado") requestClose(status);
+              else {
+                setCloseTarget(null);
+                update(project.id, { status });
+              }
+            }}
             options={STATUS_OPTIONS}
             aria-label="Estado"
           />
@@ -429,16 +534,197 @@ function ProjectoDetalhe({ id }: { id: string }) {
             aria-label="Âmbito"
           />
         </label>
-        <Link
-          to={`/tarefas/${project.entityId}?project=${encodeURIComponent(project.id)}`}
-          className="mb-1 text-sm text-ink/45 underline-offset-2 hover:text-ink hover:underline"
-        >
-          Tarefas deste projecto
-        </Link>
-        <button type="button" onClick={() => void onDelete()} className="mb-1 text-sm text-ink/35 hover:text-rust">
-          Apagar projecto
-        </button>
+        <label className="text-sm text-ink/60">
+          <span className="mb-1 block text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">
+            Skill
+          </span>
+          <Select
+            value={project.skillId}
+            onChange={(skillId) => update(project.id, { skillId })}
+            options={skillOptions}
+            aria-label="Skill Experiência"
+          />
+        </label>
+        <div className="mb-1 flex flex-wrap gap-3">
+          {linkedSkill ? (
+            <Link
+              to="/experiencia"
+              className="text-sm text-moss underline-offset-2 hover:text-ink hover:underline"
+            >
+              Abrir «{linkedSkill.name}»
+            </Link>
+          ) : null}
+          {project.status === "activo" ? (
+            <>
+              <button
+                type="button"
+                className="text-sm text-ink/50 hover:text-ink"
+                onClick={() => requestClose("parado")}
+              >
+                Pausar
+              </button>
+              <button
+                type="button"
+                className="text-sm text-ink/50 hover:text-ink"
+                onClick={() => requestClose("fechado")}
+              >
+                Fechar
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="text-sm text-pine hover:text-ink"
+              onClick={() => {
+                setCloseTarget(null);
+                update(project.id, { status: "activo" });
+              }}
+            >
+              Reactivar
+            </button>
+          )}
+          <Link
+            to={`/tarefas/${project.entityId}?project=${encodeURIComponent(project.id)}`}
+            className="text-sm text-ink/45 underline-offset-2 hover:text-ink hover:underline"
+          >
+            Tarefas deste projecto
+          </Link>
+          <button
+            type="button"
+            onClick={() => void onDelete()}
+            className="text-sm text-ink/35 hover:text-rust"
+          >
+            Apagar
+          </button>
+        </div>
       </div>
+
+      {closeTarget ? (
+        <div className="mt-5 max-w-xl border border-ink/15 bg-wash/30 p-4" role="dialog" aria-label="Encerrar projecto">
+          <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">
+            {closeTarget === "parado" ? "Pausar projecto" : "Fechar projecto"}
+          </p>
+          <p className="mt-2 text-sm text-ink/70">
+            Há <span className="num text-ink">{openTasks.length}</span> tarefa(s) aberta(s). O que fazer
+            com elas?
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="border border-ink/20 px-3 py-2 text-sm text-ink hover:border-ink hover:bg-ink hover:text-paper"
+              onClick={() => applyClose("keep")}
+            >
+              Manter ligadas
+            </button>
+            <button
+              type="button"
+              className="border border-ink/15 px-3 py-2 text-sm text-ink/70 hover:border-ink hover:text-ink"
+              onClick={() => applyClose("detach")}
+            >
+              Tirar do projecto
+            </button>
+            {closeTarget === "fechado" ? (
+              <button
+                type="button"
+                className="border border-ink/15 px-3 py-2 text-sm text-ink/70 hover:border-ink hover:text-ink"
+                onClick={() => applyClose("done")}
+              >
+                Marcar feitas
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="px-3 py-2 text-sm text-ink/40 hover:text-ink"
+              onClick={() => setCloseTarget(null)}
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <section className="mt-10 max-w-xl">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">
+            Fases
+            {phaseStats && phaseStats.total > 0 ? (
+              <span className="ml-2 num text-ink/55">
+                {phaseStats.done}/{phaseStats.total} · {phaseStats.pct}%
+              </span>
+            ) : null}
+          </h2>
+        </div>
+        {phaseStats && phaseStats.total > 0 ? (
+          <ProgressBar pct={phaseStats.pct} />
+        ) : null}
+        <ul className="mt-3 divide-y divide-ink/[0.07] border-y border-ink/10">
+          {project.phases.map((ph) => (
+            <li key={ph.id} className="flex flex-wrap items-center gap-3 py-2.5">
+              <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  checked={ph.done}
+                  onChange={() =>
+                    update(project.id, {
+                      phases: project.phases.map((x) =>
+                        x.id === ph.id ? { ...x, done: !x.done } : x,
+                      ),
+                    })
+                  }
+                />
+                <span className={ph.done ? "text-ink/45 line-through" : ""}>{ph.title}</span>
+              </label>
+              <input
+                type="date"
+                value={ph.due}
+                onChange={(e) =>
+                  update(project.id, {
+                    phases: project.phases.map((x) =>
+                      x.id === ph.id ? { ...x, due: e.target.value } : x,
+                    ),
+                  })
+                }
+                className="border border-ink/10 bg-transparent px-1.5 py-0.5 text-[0.7rem] text-ink/55"
+                aria-label={`Prazo da fase ${ph.title}`}
+              />
+              <button
+                type="button"
+                className="text-[0.7rem] text-ink/35 hover:text-rust"
+                onClick={() =>
+                  update(project.id, {
+                    phases: project.phases.filter((x) => x.id !== ph.id),
+                  })
+                }
+              >
+                Tirar
+              </button>
+            </li>
+          ))}
+        </ul>
+        <form
+          className="mt-3 flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const t = phaseDraft.trim();
+            if (!t) return;
+            update(project.id, { phases: [...project.phases, createPhase(t)] });
+            setPhaseDraft("");
+          }}
+        >
+          <input
+            value={phaseDraft}
+            onChange={(e) => setPhaseDraft(e.target.value)}
+            placeholder="Nova fase / marco"
+            className="min-w-[12rem] flex-1 border-b border-ink/20 bg-transparent py-2 text-sm text-ink outline-none placeholder:text-ink/30 focus:border-ink"
+          />
+          <button
+            type="submit"
+            className="border border-ink/20 px-3 py-1.5 text-sm text-ink hover:border-ink hover:bg-ink hover:text-paper"
+          >
+            Acrescentar
+          </button>
+        </form>
+      </section>
 
       <form onSubmit={onAddTask} className="mt-8 flex max-w-xl flex-wrap items-end gap-3">
         <label className="min-w-[12rem] flex-1 text-sm text-ink/60">
@@ -460,6 +746,7 @@ function ProjectoDetalhe({ id }: { id: string }) {
         </button>
       </form>
       {err ? <p className="mt-2 text-sm text-rust">{err}</p> : null}
+      {focusErr ? <p className="mt-2 text-sm text-rust">{focusErr}</p> : null}
 
       {attachCandidates.length > 0 ? (
         <div className="mt-6 flex max-w-xl flex-wrap items-end gap-3">
@@ -495,36 +782,50 @@ function ProjectoDetalhe({ id }: { id: string }) {
       ) : null}
 
       <div className="mt-8 flex gap-4 text-[0.7rem] uppercase tracking-[0.14em]">
-        <button
-          type="button"
-          className={view === "lista" ? "text-ink" : "text-ink/35 hover:text-ink"}
-          onClick={() => setView("lista")}
-        >
-          Lista
-        </button>
-        <button
-          type="button"
-          className={view === "quadro" ? "text-ink" : "text-ink/35 hover:text-ink"}
-          onClick={() => setView("quadro")}
-        >
-          Quadro
-        </button>
+        {(
+          [
+            ["lista", "Lista"],
+            ["quadro", "Quadro"],
+            ["matriz", "Eisenhower"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={view === key ? "text-ink" : "text-ink/35 hover:text-ink"}
+            onClick={() => setView(key)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       {view === "lista" ? (
         <TaskListView
           items={mine}
           today={today}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
           onAdvance={advance}
           onToggleDone={(t) => setStatus(t.id, t.status === "feita" ? "para_fazer" : "feita")}
           onDetach={(t) => updateTask(t.id, { projectId: "" })}
           onDue={(t, due) => updateTask(t.id, { due })}
+          onQuadrant={(t, q) => setQuadrant(t.id, q)}
+          onToggleFocus={onToggleFocus}
+          onSubtasks={(t, subtasks) => updateTask(t.id, { subtasks })}
         />
-      ) : (
+      ) : view === "quadro" ? (
         <KanbanView
           items={mine}
           onSetStatus={(t, status) => setStatus(t.id, status)}
           onDetach={(t) => updateTask(t.id, { projectId: "" })}
+        />
+      ) : (
+        <EisenhowerMatrix
+          tasks={mine}
+          onSetQuadrant={setQuadrant}
+          onSelect={(t) => setSelectedId(t.id)}
+          selectedId={selectedId}
         />
       )}
     </div>
@@ -534,18 +835,30 @@ function ProjectoDetalhe({ id }: { id: string }) {
 function TaskListView({
   items,
   today,
+  selectedId,
+  onSelect,
   onAdvance,
   onToggleDone,
   onDetach,
   onDue,
+  onQuadrant,
+  onToggleFocus,
+  onSubtasks,
 }: {
   items: Task[];
   today: string;
+  selectedId?: string;
+  onSelect: (id: string) => void;
   onAdvance: (t: Task) => void;
   onToggleDone: (t: Task) => void;
   onDetach: (t: Task) => void;
   onDue: (t: Task, due: string) => void;
+  onQuadrant: (t: Task, q: TaskQuadrant) => void;
+  onToggleFocus: (t: Task) => void;
+  onSubtasks: (t: Task, subtasks: Task["subtasks"]) => void;
 }) {
+  const [expanded, setExpanded] = useState<string | null>(null);
+
   if (items.length === 0) {
     return <p className="mt-6 text-sm text-ink/40">Ainda sem tarefas neste projecto.</p>;
   }
@@ -555,52 +868,97 @@ function TaskListView({
         const done = t.status === "feita";
         const late = Boolean(!done && t.due && t.due < today);
         const sub = subtasksProgress(t.subtasks);
+        const open = expanded === t.id;
+        const selected = selectedId === t.id;
         return (
-          <li key={t.id} className="flex flex-wrap items-baseline justify-between gap-3 py-3.5">
-            <div className="min-w-0 flex-1">
-              <p className={done ? "text-ink/45 line-through" : "text-ink"}>
-                {t.title}
-                <span className="ml-2 text-[0.65rem] uppercase tracking-[0.1em] text-ink/35">
-                  {STATUS_LABEL[t.status]}
-                </span>
-                {t.quadrant ? (
-                  <span className="ml-2 text-[0.65rem] uppercase tracking-[0.1em] text-ink/30">
-                    {t.quadrant}
+          <li
+            key={t.id}
+            className={`py-3.5 ${selected ? "bg-wash/50" : ""}`}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <button
+                type="button"
+                className="min-w-0 flex-1 text-left"
+                onClick={() => {
+                  onSelect(t.id);
+                  setExpanded((cur) => (cur === t.id ? null : t.id));
+                }}
+              >
+                <p className={done ? "text-ink/45 line-through" : "text-ink"}>
+                  {t.title}
+                  <span className="ml-2 text-[0.65rem] uppercase tracking-[0.1em] text-ink/35">
+                    {STATUS_LABEL[t.status]}
                   </span>
-                ) : null}
-                {t.focusToday && !done ? (
-                  <span className="ml-2 text-[0.65rem] uppercase tracking-[0.1em] text-copper">Hoje</span>
-                ) : null}
-                {late ? (
-                  <span className="ml-2 text-[0.65rem] uppercase tracking-[0.1em] text-rust">Atrasada</span>
-                ) : null}
-              </p>
-              {sub.total > 0 ? (
-                <p className="mt-0.5 text-xs text-ink/40">
-                  Checklist {sub.done}/{sub.total}
+                  {t.quadrant ? (
+                    <span className="ml-2 text-[0.65rem] uppercase tracking-[0.1em] text-ink/30">
+                      {QUADRANT_LABEL[t.quadrant]}
+                    </span>
+                  ) : null}
+                  {t.focusToday && !done ? (
+                    <span className="ml-2 text-[0.65rem] uppercase tracking-[0.1em] text-pine">Hoje</span>
+                  ) : null}
+                  {late ? (
+                    <span className="ml-2 text-[0.65rem] uppercase tracking-[0.1em] text-rust">
+                      Atrasada
+                    </span>
+                  ) : null}
                 </p>
-              ) : null}
-            </div>
-            <span className="flex flex-wrap items-center gap-3 text-[0.72rem]">
-              <input
-                type="date"
-                value={t.due}
-                onChange={(e) => onDue(t, e.target.value)}
-                className="border border-ink/10 bg-transparent px-1.5 py-0.5 text-[0.7rem] text-ink/55"
-                aria-label="Prazo da tarefa"
-              />
-              {!done && NEXT_STATUS[t.status] ? (
-                <button type="button" onClick={() => onAdvance(t)} className="text-ink/50 hover:text-ink">
-                  Avançar
+                {sub.total > 0 ? (
+                  <p className="mt-0.5 text-xs text-ink/40">
+                    Checklist {sub.done}/{sub.total}
+                  </p>
+                ) : null}
+              </button>
+              <span className="flex flex-wrap items-center gap-2 text-[0.72rem]">
+                <input
+                  type="date"
+                  value={t.due}
+                  onChange={(e) => onDue(t, e.target.value)}
+                  className="border border-ink/10 bg-transparent px-1.5 py-0.5 text-[0.7rem] text-ink/55"
+                  aria-label="Prazo da tarefa"
+                />
+                <Select
+                  inline
+                  menuAlign="right"
+                  aria-label="Eisenhower"
+                  className="!min-h-0 !min-w-[7.5rem]"
+                  value={t.quadrant}
+                  onChange={(q) => onQuadrant(t, q)}
+                  options={QUADRANT_OPTIONS}
+                />
+                {!done ? (
+                  <button
+                    type="button"
+                    className={`px-1.5 uppercase tracking-[0.1em] ${
+                      t.focusToday ? "text-pine" : "text-ink/40 hover:text-ink"
+                    }`}
+                    onClick={() => onToggleFocus(t)}
+                  >
+                    {t.focusToday ? "Hoje ✓" : "Hoje"}
+                  </button>
+                ) : null}
+                {!done && NEXT_STATUS[t.status] ? (
+                  <button type="button" onClick={() => onAdvance(t)} className="text-ink/50 hover:text-ink">
+                    Avançar
+                  </button>
+                ) : null}
+                <button type="button" onClick={() => onToggleDone(t)} className="text-ink/50 hover:text-ink">
+                  {done ? "Reabrir" : "Feito"}
                 </button>
-              ) : null}
-              <button type="button" onClick={() => onToggleDone(t)} className="text-ink/50 hover:text-ink">
-                {done ? "Reabrir" : "Feito"}
-              </button>
-              <button type="button" onClick={() => onDetach(t)} className="text-ink/35 hover:text-ink">
-                Tirar
-              </button>
-            </span>
+                <button type="button" onClick={() => onDetach(t)} className="text-ink/35 hover:text-ink">
+                  Tirar
+                </button>
+              </span>
+            </div>
+            {open ? (
+              <div className="mt-3 max-w-xl pl-0.5">
+                <TaskSubtasks
+                  subtasks={t.subtasks ?? []}
+                  disabled={done}
+                  onChange={(next) => onSubtasks(t, next)}
+                />
+              </div>
+            ) : null}
           </li>
         );
       })}
@@ -633,6 +991,10 @@ function KanbanView({
               {col.map((t) => (
                 <li key={t.id} className="border-b border-ink/[0.06] pb-2">
                   <p className="text-sm text-ink">{t.title}</p>
+                  <p className="mt-0.5 text-[0.65rem] uppercase tracking-[0.1em] text-ink/30">
+                    {t.quadrant ? QUADRANT_LABEL[t.quadrant] : "Sem quadrante"}
+                    {t.focusToday ? " · Hoje" : ""}
+                  </p>
                   <div className="mt-1.5 flex flex-wrap gap-2 text-[0.65rem]">
                     {NEXT_STATUS[t.status] ? (
                       <button
@@ -658,38 +1020,3 @@ function KanbanView({
   );
 }
 
-function ProjectosHead({
-  syncStatus,
-  syncError,
-}: {
-  syncStatus?: string;
-  syncError?: string;
-}) {
-  return (
-    <header className="mb-8">
-      <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-        <Link
-          to="/"
-          className="brand inline-flex items-end gap-0.5 text-[1.85rem] text-ink transition-opacity hover:opacity-70 sm:text-[2.35rem]"
-          title="Voltar ao hub"
-        >
-          <span>PH</span>
-          <img src="/logo.png?v=3" alt="" width={48} height={48} className="-ml-0.5 mb-[0.08em] h-[1.05em] w-auto" />
-        </Link>
-        <span className="eyebrow mb-1.5">Projectos</span>
-        <Link to="/tarefas" className="mb-1.5 ml-auto text-[0.75rem] text-ink/45 hover:text-ink">
-          Tarefas
-        </Link>
-      </div>
-      {syncStatus && syncStatus !== "synced" && syncStatus !== "saving" && syncStatus !== "loading" ? (
-        <p className="mt-3 text-sm text-rust">
-          Sync: {syncError || syncStatus}
-        </p>
-      ) : null}
-      <div className="mt-4 flex items-center gap-3">
-        <Mark />
-        <span className="sep-line flex-1" />
-      </div>
-    </header>
-  );
-}

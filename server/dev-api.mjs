@@ -632,14 +632,16 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // Catálogo PH — GET público (bootstrap Neon se vazio)
+  // Catálogo PH — GET público (bootstrap Neon se vazio; lista paginada)
   if (url.pathname === "/api/experiencia/catalog" && req.method === "GET") {
     try {
       const sql = getTasksSql();
       await ensureTasksSchema(sql);
       const kind = (url.searchParams.get("kind") || "").trim();
       const q = (url.searchParams.get("q") || "").trim();
-      const result = await getCatalogPages(sql, { kind, q, bootstrap: true });
+      const limit = Number(url.searchParams.get("limit") || 48) || 48;
+      const offset = Number(url.searchParams.get("offset") || 0) || 0;
+      const result = await getCatalogPages(sql, { kind, q, bootstrap: true, limit, offset });
       if (!result.ok) {
         send(res, 502, { error: result.error }, origin);
         return;
@@ -654,6 +656,9 @@ const server = createServer(async (req, res) => {
           syncedAt: result.syncedAt,
           counts: result.counts,
           items: result.items,
+          hasMore: result.hasMore,
+          limit: result.limit,
+          offset: result.offset,
         },
         origin,
       );

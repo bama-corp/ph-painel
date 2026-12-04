@@ -164,8 +164,12 @@ export async function syncOfficialRoadmap(sql, slug) {
 
 /**
  * Lê lista do PH. Se vazio e bootstrap=true, sincroniza uma vez.
+ * Por omissão devolve só uma página (limit) — a Biblioteca não precisa do dump completo.
  */
-export async function getCatalogPages(sql, { kind = "", q = "", bootstrap = true } = {}) {
+export async function getCatalogPages(
+  sql,
+  { kind = "", q = "", bootstrap = true, limit = 48, offset = 0 } = {},
+) {
   let n = await countCatalogItems(sql);
   let bootstrapped = false;
   if (n === 0 && bootstrap) {
@@ -179,16 +183,21 @@ export async function getCatalogPages(sql, { kind = "", q = "", bootstrap = true
       n = sync.itemCount;
     }
   }
-  const items = await listCatalogItems(sql, { kind, q });
-  const counts = await catalogCounts(sql);
-  const meta = await getCatalogMeta(sql);
+  const [page, counts, meta] = await Promise.all([
+    listCatalogItems(sql, { kind, q, limit, offset }),
+    catalogCounts(sql),
+    getCatalogMeta(sql),
+  ]);
   return {
     ok: true,
     source: "ph",
     bootstrapped,
     syncedAt: meta.listSyncedAt,
     counts,
-    items,
+    items: page.items,
+    hasMore: page.hasMore,
+    limit: Math.min(200, Math.max(1, Number(limit) || 48)),
+    offset: Math.max(0, Number(offset) || 0),
   };
 }
 

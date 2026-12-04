@@ -93,3 +93,27 @@ export function nextProjectAction(tasks: Task[]): Task | null {
   const open = sortProjectTasks(tasks.filter((t) => t.status !== "feita"));
   return open[0] ?? null;
 }
+
+export type ProjectNextAction = {
+  project: Project;
+  task: Task;
+};
+
+/** Próximas acções dos projectos activos (Hub / assistente). */
+export function nextActionsAcrossProjects(
+  projects: Project[],
+  tasks: Task[],
+  limit = 5,
+): ProjectNextAction[] {
+  const out: ProjectNextAction[] = [];
+  const activos = projects
+    .filter((p) => p.status === "activo")
+    .sort((a, b) => a.name.localeCompare(b.name, "pt"));
+  for (const project of activos) {
+    const task = nextProjectAction(tasksOfProject(tasks, project.id));
+    if (!task) continue;
+    out.push({ project, task });
+    if (out.length >= limit) break;
+  }
+  return out;
+}

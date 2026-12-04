@@ -19,6 +19,7 @@ import {
 } from "../domain/engine";
 import { entityShort } from "../domain/labels";
 import { kz, monthLabel, parseKzInput, roundKz } from "../domain/money";
+import { useProjects } from "../domain/projectsStore";
 import { useStore } from "../domain/store";
 import type {
   AppState,
@@ -32,7 +33,7 @@ import type {
 import { COMPANIES } from "../domain/types";
 import { KzInput, Money } from "../ui/Money";
 import { Mark, PageHeader, Section, TotalRow } from "../ui/Page";
-import { Select } from "../ui/Select";
+import { Select, type SelectOption } from "../ui/Select";
 
 const FREQ_OPTIONS: { value: IncomeFrequency; label: string }[] = [
   { value: "mensal", label: "Mensal" },
@@ -145,11 +146,25 @@ export function Orcamento() {
   const [newPaymentMethod, setNewPaymentMethod] = useState("Transferência");
   const [newClientId, setNewClientId] = useState("");
   const [newClientLabel, setNewClientLabel] = useState("");
-  const [lineDrafts, setLineDrafts] = useState<Record<BudgetBucket, { name: string; amount: string }>>(
-    () => emptyLineDrafts(),
-  );
+  const [lineDrafts, setLineDrafts] = useState<
+    Record<BudgetBucket, { name: string; amount: string; projectId: string }>
+  >(() => emptyLineDrafts());
   const [openBucket, setOpenBucket] = useState<BudgetBucket>(() =>
     pickOpenBucket(state, state.rules),
+  );
+  const { projects } = useProjects();
+  const projectOptions: SelectOption<string>[] = useMemo(
+    () => [
+      { value: "", label: "— Sem projecto", tone: "soft" },
+      ...projects
+        .filter((p) => p.status !== "fechado")
+        .map((p) => ({
+          value: p.id,
+          label: p.name,
+          tone: "copper" as const,
+        })),
+    ],
+    [projects],
   );
 
   useEffect(() => {
@@ -304,12 +319,18 @@ export function Orcamento() {
   function onAddLine(bucket: BudgetBucket) {
     const d = lineDrafts[bucket];
     const n = parseKzInput(d.amount) ?? 0;
-    const r = addBudgetLine({ bucket, name: d.name, amount: n, active: true });
+    const r = addBudgetLine({
+      bucket,
+      name: d.name,
+      amount: n,
+      active: true,
+      ...(d.projectId ? { projectId: d.projectId } : {}),
+    });
     if (!r.ok) {
       showErr("lines", r.reason);
       return;
     }
-    setLineDrafts((prev) => ({ ...prev, [bucket]: { name: "", amount: "" } }));
+    setLineDrafts((prev) => ({ ...prev, [bucket]: { name: "", amount: "", projectId: "" } }));
     clearErr();
   }
 
@@ -714,6 +735,19 @@ export function Orcamento() {
                               onValue={(n) => setBudgetLine(line.id, { amount: n })}
                             />
                           </label>
+                          <label className="field-label min-w-[8rem]">
+                            Projecto
+                            <Select
+                              value={line.projectId ?? ""}
+                              onChange={(projectId) =>
+                                setBudgetLine(line.id, {
+                                  projectId: projectId || undefined,
+                                })
+                              }
+                              options={projectOptions}
+                              aria-label="Projecto da linha"
+                            />
+                          </label>
                           <label className="flex items-center gap-2 pb-2 text-sm text-ink/60">
                             <input
                               type="checkbox"
@@ -722,6 +756,14 @@ export function Orcamento() {
                             />
                             Activa
                           </label>
+                          {line.projectId ? (
+                            <Link
+                              to={`/projectos/${line.projectId}`}
+                              className="pb-2 text-xs text-ink/40 hover:text-ink"
+                            >
+                              Abrir
+                            </Link>
+                          ) : null}
                           <button
                             type="button"
                             className="btn-ghost py-1.5 text-sm"
@@ -765,6 +807,20 @@ export function Orcamento() {
                               [bucket]: { ...prev[bucket], amount: e.target.value },
                             }))
                           }
+                        />
+                      </label>
+                      <label className="field-label min-w-[8rem]">
+                        Projecto
+                        <Select
+                          value={draftLine.projectId}
+                          onChange={(projectId) =>
+                            setLineDrafts((prev) => ({
+                              ...prev,
+                              [bucket]: { ...prev[bucket], projectId },
+                            }))
+                          }
+                          options={projectOptions}
+                          aria-label="Projecto da nova linha"
                         />
                       </label>
                       <button type="button" className="btn-ghost" onClick={() => onAddLine(bucket)}>
@@ -912,13 +968,16 @@ export function Orcamento() {
   );
 }
 
-function emptyLineDrafts(): Record<BudgetBucket, { name: string; amount: string }> {
+function emptyLineDrafts(): Record<
+  BudgetBucket,
+  { name: string; amount: string; projectId: string }
+> {
   return {
-    obrigacoes: { name: "", amount: "" },
-    reserva: { name: "", amount: "" },
-    investimento: { name: "", amount: "" },
-    despesas: { name: "", amount: "" },
-    lazer: { name: "", amount: "" },
+    obrigacoes: { name: "", amount: "", projectId: "" },
+    reserva: { name: "", amount: "", projectId: "" },
+    investimento: { name: "", amount: "", projectId: "" },
+    despesas: { name: "", amount: "", projectId: "" },
+    lazer: { name: "", amount: "", projectId: "" },
   };
 }
 

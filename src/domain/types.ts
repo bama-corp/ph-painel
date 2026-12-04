@@ -6,7 +6,7 @@ export const COMPANIES: Exclude<EntityId, "pessoal">[] = ["cw", "rove", "picasso
 export type OwnershipClass = "own" | "custody" | "company";
 
 /** Versão actual do schema persistido. */
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 27;
 
 export type MovementKind =
   | "receita"
@@ -100,6 +100,8 @@ export type Movement = {
   note?: string;
   clientId?: string;
   envelopeId?: string;
+  /** Id em Projectos. Opcional — gasto / movimento ligado a um projecto. */
+  projectId?: string;
 };
 
 export type BudgetRules = {
@@ -123,6 +125,8 @@ export type BudgetLine = {
   name: string;
   amount: number;
   active: boolean;
+  /** Id em Projectos. Vazio/ausente = linha geral. */
+  projectId?: string;
 };
 
 export type RoveProduct = "netflix" | "iptv";

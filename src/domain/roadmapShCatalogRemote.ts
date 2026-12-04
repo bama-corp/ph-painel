@@ -9,6 +9,8 @@ import {
 
 const API_BASE = (import.meta.env.VITE_PH_API_URL as string | undefined)?.replace(/\/$/, "") || "";
 
+const PAGE_SIZE = 48;
+
 function catalogUrl(path = "", query?: Record<string, string>) {
   const base = `${API_BASE}/api/experiencia/catalog${path ? `/${encodeURIComponent(path)}` : ""}`;
   if (!query) return base;
@@ -23,6 +25,8 @@ function catalogUrl(path = "", query?: Record<string, string>) {
 export async function fetchExperienciaCatalog(opts?: {
   kind?: CatalogKind | "";
   q?: string;
+  limit?: number;
+  offset?: number;
 }): Promise<
   | {
       ok: true;
@@ -31,14 +35,21 @@ export async function fetchExperienciaCatalog(opts?: {
       source?: string;
       syncedAt?: string | null;
       bootstrapped?: boolean;
+      hasMore: boolean;
+      limit: number;
+      offset: number;
     }
   | { ok: false; reason: string }
 > {
   try {
+    const limit = opts?.limit ?? PAGE_SIZE;
+    const offset = opts?.offset ?? 0;
     const res = await fetch(
       catalogUrl("", {
         kind: opts?.kind || "",
         q: opts?.q || "",
+        limit: String(limit),
+        offset: String(offset),
       }),
       { credentials: "include" },
     );
@@ -49,6 +60,9 @@ export async function fetchExperienciaCatalog(opts?: {
       source?: string;
       syncedAt?: string | null;
       bootstrapped?: boolean;
+      hasMore?: boolean;
+      limit?: number;
+      offset?: number;
     };
     if (!res.ok) return { ok: false, reason: body.error || `HTTP ${res.status}` };
     return {
@@ -58,6 +72,9 @@ export async function fetchExperienciaCatalog(opts?: {
       source: body.source,
       syncedAt: body.syncedAt ?? null,
       bootstrapped: body.bootstrapped,
+      hasMore: Boolean(body.hasMore),
+      limit: Number(body.limit) || limit,
+      offset: Number(body.offset) || offset,
     };
   } catch (e) {
     return { ok: false, reason: e instanceof Error ? e.message : "Falha de rede" };
@@ -132,3 +149,5 @@ export async function fetchExperienciaRoadmapDetail(
     return { ok: false, reason: e instanceof Error ? e.message : "Falha de rede" };
   }
 }
+
+export { PAGE_SIZE as CATALOG_PAGE_SIZE };
