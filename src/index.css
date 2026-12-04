@@ -16,6 +16,14 @@
   --wash-deep: 201 219 208;
   --edge: rgb(16 28 24 / 0.12);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --app-bottom-nav: 0px;
+  --app-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (max-width: 639px) {
+  :root {
+    --app-bottom-nav: calc(3.65rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 html,
@@ -803,5 +811,140 @@ a {
     .assistente-composer-input {
       font-size: 16px;
     }
+  }
+}
+
+/* —— Modo app telemóvel —— */
+.app-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  .app-frame {
+    min-height: 100dvh;
+    padding-bottom: var(--app-bottom-nav);
+  }
+
+  .app-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 50;
+    padding: 0.35rem 0.25rem calc(0.35rem + env(safe-area-inset-bottom, 0px));
+    background: rgb(var(--paper) / 0.94);
+    border-top: 1px solid rgb(var(--ink) / 0.12);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .app-bottom-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    min-height: 3rem;
+    padding: 0.25rem 0.15rem;
+    border-radius: 0.5rem;
+    font-size: 0.62rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: rgb(var(--ink) / 0.4);
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .app-bottom-tab-active {
+    color: rgb(var(--ink));
+    background: rgb(var(--wash) / 0.85);
+  }
+
+  /* Headers de módulo mais compactos */
+  .app-shell-header {
+    padding-top: max(0.75rem, env(safe-area-inset-top, 0px)) !important;
+  }
+
+  .app-shell-header .brand {
+    font-size: 1.45rem !important;
+  }
+
+  .app-shell-header .eyebrow {
+    font-size: 0.65rem;
+  }
+
+  .app-shell-lede {
+    display: none !important;
+  }
+
+  .app-shell-main {
+    padding-bottom: calc(1.25rem + var(--app-bottom-nav)) !important;
+  }
+
+  /* FAB sobe acima da bottom nav */
+  .assistente-fab-wrap {
+    bottom: calc(0.75rem + var(--app-bottom-nav)) !important;
+  }
+
+  .assistente-fab-wrap.assistente-fab-tarefas:not(.is-open) {
+    bottom: calc(5.1rem + var(--app-bottom-nav)) !important;
+  }
+
+  /* Hub: tipografia e listas tipo app */
+  .hub-app {
+    justify-content: flex-start !important;
+    padding-top: max(1rem, env(safe-area-inset-top, 0px));
+  }
+
+  .hub-app-brand {
+    font-size: 2.75rem !important;
+    line-height: 1;
+  }
+
+  .hub-app-brand-logo {
+    height: 2.35rem !important;
+  }
+
+  .hub-module-row {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    min-height: 4.25rem;
+    padding: 0.85rem 0.15rem;
+    border-bottom: 1px solid rgb(var(--ink) / 0.1);
+    text-decoration: none;
+  }
+
+  .hub-module-row h2 {
+    font-size: 1.2rem !important;
+    margin: 0 !important;
+  }
+
+  .hub-module-row .hub-module-hint {
+    display: none;
+  }
+
+  .hub-module-row .hub-module-cta {
+    margin-left: auto;
+    margin-top: 0 !important;
+    flex-shrink: 0;
+  }
+
+  /* Inputs 16px evita zoom iOS */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .field {
+    font-size: 16px !important;
+  }
+}
+
+@media (display-mode: standalone) {
+  body {
+    overscroll-behavior-y: none;
   }
 }

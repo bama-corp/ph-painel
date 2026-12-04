@@ -43,7 +43,7 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
 
   return (
     <div className="min-h-screen">
-      <header className="px-4 pt-5 sm:px-12 sm:pt-8 lg:px-16">
+      <header className="app-shell-header px-4 pt-5 sm:px-12 sm:pt-8 lg:px-16">
         <div className="mx-auto max-w-7xl">
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
             <NavLink
@@ -97,7 +97,7 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
             <Mark tone="ink" />
           </span>
           <span className="sep-line hidden min-w-[3rem] flex-1 sm:block" />
-          <p className="text-[0.75rem] leading-snug text-ink/45 sm:text-[0.78rem]">
+          <p className="app-shell-lede text-[0.75rem] leading-snug text-ink/45 sm:text-[0.78rem]">
             Contentores de trabalho por âmbito — Minhas + {ENTITY.cw.short}, {ENTITY.rove.short},{" "}
             {ENTITY.picasso.short}, {ENTITY.ph.short}. Ligados às Tarefas.
           </p>
@@ -136,7 +136,7 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
         ) : null}
       </header>
 
-      <main className="px-4 pb-32 pt-6 sm:px-12 sm:pb-24 sm:pt-10 lg:px-16">
+      <main className="app-shell-main px-4 pb-32 pt-5 sm:px-12 sm:pb-24 sm:pt-10 lg:px-16">
         <div className="mx-auto max-w-7xl">{children ?? <Outlet />}</div>
       </main>
     </div>

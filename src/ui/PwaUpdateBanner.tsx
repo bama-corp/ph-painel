@@ -13,7 +13,7 @@ export function PwaUpdateBanner() {
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-[60] border-t border-ink/15 bg-paper/95 px-4 py-3 backdrop-blur-sm sm:px-8"
+      className="fixed inset-x-0 bottom-[var(--app-bottom-nav)] z-[60] border-t border-ink/15 bg-paper/95 px-4 py-3 backdrop-blur-sm sm:bottom-0 sm:px-8"
       role="status"
     >
       <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">

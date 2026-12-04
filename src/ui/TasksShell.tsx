@@ -31,7 +31,7 @@ export function TasksShell({ children }: { children?: ReactNode }) {
 
   return (
     <div className="min-h-screen">
-      <header className="px-4 pt-5 sm:px-12 sm:pt-8 lg:px-16">
+      <header className="app-shell-header px-4 pt-5 sm:px-12 sm:pt-8 lg:px-16">
         <div className="mx-auto max-w-7xl">
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
             <NavLink
@@ -113,7 +113,7 @@ export function TasksShell({ children }: { children?: ReactNode }) {
         <div className="mx-auto mt-4 flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 sm:mt-6">
           <span className="mark hidden sm:inline-block" aria-hidden />
           <span className="sep-line hidden min-w-[3rem] flex-1 sm:block" />
-          <p className="text-[0.75rem] leading-snug text-ink/45 sm:text-[0.78rem]">
+          <p className="app-shell-lede text-[0.75rem] leading-snug text-ink/45 sm:text-[0.78rem]">
             Minhas + {ENTITY.cw.short}, {ENTITY.rove.short}, {ENTITY.picasso.short},{" "}
             {ENTITY.ph.short}. BD Neon própria (separada das Finanças).
           </p>
@@ -150,7 +150,7 @@ export function TasksShell({ children }: { children?: ReactNode }) {
         ) : null}
       </header>
 
-      <main className="px-4 pb-32 pt-6 sm:px-12 sm:pb-24 sm:pt-10 lg:px-16">
+      <main className="app-shell-main px-4 pb-32 pt-5 sm:px-12 sm:pb-24 sm:pt-10 lg:px-16">
         {children ?? <Outlet />}
       </main>
 
