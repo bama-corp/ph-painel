@@ -44,7 +44,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const navRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const active = navRef.current?.querySelector(".nav-link-active");
+    const active = navRef.current?.querySelector(".nav-link-active, .app-seg-active");
     active?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
   }, [pathname]);
 
@@ -53,11 +53,16 @@ export function Shell({ children }: { children: ReactNode }) {
     navigate("/login", { replace: true });
   }
 
+  const mobileTitle =
+    NAV_LINKS.find((l) =>
+      l.to === "/eu" ? pathname === "/eu" || pathname === "/eu/" : pathname.startsWith(l.to),
+    )?.label ?? "Finanças";
+
   return (
     <div className="min-h-screen">
-      <header className="app-shell-header px-4 pt-5 sm:px-12 sm:pt-8 lg:px-16">
+      <header className="app-shell-header financas-app-header px-4 pt-5 sm:px-12 sm:pt-8 lg:px-16">
         <div className="mx-auto max-w-7xl">
-          <div className="flex items-end justify-between gap-4">
+          <div className="hidden items-end justify-between gap-4 sm:flex">
             <div className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-2">
               <NavLink
                 to="/"
@@ -74,22 +79,41 @@ export function Shell({ children }: { children: ReactNode }) {
                   decoding="async"
                 />
               </NavLink>
-              <span className="eyebrow mb-1.5 hidden sm:inline">Finanças</span>
+              <span className="eyebrow mb-1.5">Finanças</span>
             </div>
-            <label className="flex shrink-0 items-center gap-2 text-[0.72rem] text-ink/40 sm:hidden">
-              <span className="uppercase tracking-[0.16em]">Mês</span>
-              <input
-                type="month"
-                value={state.month}
-                onChange={(e) => setMonth(e.target.value)}
-                className="max-w-[9.5rem] border-b border-rule/60 bg-transparent py-1 text-base outline-none focus:border-ink sm:text-sm"
-              />
-            </label>
+          </div>
+
+          <div className="flex items-start justify-between gap-3 sm:hidden">
+            <div className="min-w-0">
+              <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">Finanças</p>
+              <h1 className="truncate font-display text-[1.45rem] font-semibold tracking-tight text-ink">
+                {mobileTitle}
+              </h1>
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              <label className="flex flex-col items-end gap-0.5 text-[0.65rem] text-ink/40">
+                <span className="uppercase tracking-[0.14em]">Mês</span>
+                <input
+                  type="month"
+                  value={state.month}
+                  onChange={(e) => setMonth(e.target.value)}
+                  className="max-w-[9.5rem] border-b border-rule/60 bg-transparent py-1 text-base outline-none focus:border-ink"
+                />
+              </label>
+              <div className="flex items-center gap-3 text-[0.7rem] text-ink/40">
+                <SyncBadge />
+                {configured && user ? (
+                  <button type="button" onClick={() => void onLogout()} title={user.email}>
+                    Sair
+                  </button>
+                ) : null}
+              </div>
+            </div>
           </div>
 
           <nav
             ref={navRef}
-            className="shell-nav mt-4 sm:mt-5"
+            className="app-seg-row mt-4 sm:shell-nav sm:mt-5"
             aria-label="Secções do painel"
           >
             {NAV_LINKS.map((l) => (
@@ -97,7 +121,14 @@ export function Shell({ children }: { children: ReactNode }) {
                 key={l.to}
                 to={l.to}
                 end={l.to === "/eu"}
-                className={({ isActive }) => (isActive ? "nav-link nav-link-active" : "nav-link")}
+                className={({ isActive }) =>
+                  [
+                    "app-seg sm:nav-link",
+                    isActive ? "app-seg-active sm:nav-link-active" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")
+                }
               >
                 {l.label}
               </NavLink>
@@ -105,7 +136,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </nav>
         </div>
 
-        <div className="mx-auto mt-4 flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 sm:mt-6 sm:gap-y-3">
+        <div className="mx-auto mt-4 hidden max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 sm:mt-6 sm:flex sm:gap-y-3">
           <span className="mark hidden sm:inline-block" aria-hidden />
           <span className="sep-line hidden min-w-[3rem] flex-1 sm:block" />
           <p className="app-shell-lede w-full text-[0.75rem] leading-snug text-ink/45 sm:w-auto sm:text-[0.78rem]">
@@ -156,7 +187,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="app-shell-main px-4 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] pt-5 sm:px-12 sm:pb-24 sm:pt-10 lg:px-16">
+      <main className="app-shell-main px-4 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-12 sm:pb-24 sm:pt-10 lg:px-16">
         {children}
       </main>
       <AssistenteFab />

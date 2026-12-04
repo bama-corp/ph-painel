@@ -23,8 +23,14 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
     return project ? projectsPathFor(project.entityId) : null;
   }, [pathname, projects]);
 
+  const detailProject = useMemo(() => {
+    const seg = pathname.replace(/^\/projectos\/?/, "").split("/")[0];
+    if (!seg || isProjectsNavSegment(seg)) return null;
+    return projects.find((p) => p.id === seg) ?? null;
+  }, [pathname, projects]);
+
   useEffect(() => {
-    const active = navRef.current?.querySelector(".nav-link-active");
+    const active = navRef.current?.querySelector(".nav-link-active, .app-seg-active");
     active?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
   }, [pathname]);
 
@@ -41,11 +47,21 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
               ? "Offline"
               : "Erro sync";
 
+  const syncHot =
+    syncStatus === "error" || syncStatus === "local" || syncStatus === "offline";
+
+  const mobileTitle =
+    detailProject?.name ??
+    PROJECT_NAV.find((l) =>
+      l.end ? pathname === l.to || pathname === `${l.to}/` : pathname.startsWith(l.to),
+    )?.label ??
+    "Projectos";
+
   return (
     <div className="min-h-screen">
-      <header className="app-shell-header px-4 pt-5 sm:px-12 sm:pt-8 lg:px-16">
+      <header className="app-shell-header projectos-app-header px-4 pt-5 sm:px-12 sm:pt-8 lg:px-16">
         <div className="mx-auto max-w-7xl">
-          <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+          <div className="hidden flex-wrap items-end gap-x-4 gap-y-2 sm:flex">
             <NavLink
               to="/"
               className="brand inline-flex items-end gap-0.5 text-[1.85rem] text-ink transition-opacity hover:opacity-70 sm:-ml-0.5 sm:gap-1 sm:text-[2.35rem]"
@@ -64,27 +80,50 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
             <span className="eyebrow mb-1.5">Projectos</span>
           </div>
 
+          <div className="flex items-center justify-between gap-3 sm:hidden">
+            <div className="min-w-0">
+              <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">Projectos</p>
+              <h1 className="truncate font-display text-[1.45rem] font-semibold tracking-tight text-ink">
+                {mobileTitle}
+              </h1>
+            </div>
+            <button
+              type="button"
+              title={syncError || "Forçar sync"}
+              onClick={() => void pushNow()}
+              className={`min-h-10 shrink-0 text-[0.7rem] tracking-wide ${
+                syncHot ? "text-rust" : "text-ink/40"
+              }`}
+            >
+              {syncLabel}
+            </button>
+          </div>
+
           <nav
             ref={navRef}
-            className="shell-nav mt-4 sm:mt-5"
+            className="app-seg-row mt-4 sm:shell-nav sm:mt-5"
             aria-label="Âmbito dos projectos"
           >
             {PROJECT_NAV.map((l) => {
               const n = activeProjectCount(projects, l.entityId);
+              const active = detailNavPath === l.to;
               return (
                 <NavLink
                   key={l.to}
                   to={l.to}
                   end={l.end}
                   className={({ isActive }) =>
-                    isActive || detailNavPath === l.to
-                      ? "nav-link nav-link-active"
-                      : "nav-link"
+                    [
+                      "app-seg sm:nav-link",
+                      isActive || active ? "app-seg-active sm:nav-link-active" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")
                   }
                 >
                   {l.label}
                   {n > 0 ? (
-                    <span className="ml-1.5 num text-[0.65rem] text-ink/35">{n}</span>
+                    <span className="ml-1 num text-[0.65rem] opacity-60">{n}</span>
                   ) : null}
                 </NavLink>
               );
@@ -92,7 +131,7 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
           </nav>
         </div>
 
-        <div className="mx-auto mt-4 flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 sm:mt-6">
+        <div className="mx-auto mt-4 hidden max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 sm:mt-6 sm:flex">
           <span className="hidden sm:inline-block">
             <Mark tone="ink" />
           </span>
@@ -106,9 +145,7 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
             title={syncError || "Forçar gravação dos projectos na BD"}
             onClick={() => void pushNow()}
             className={`text-[0.72rem] tracking-wide ${
-              syncStatus === "error" || syncStatus === "local" || syncStatus === "offline"
-                ? "text-rust"
-                : "text-ink/40 hover:text-ink"
+              syncHot ? "text-rust" : "text-ink/40 hover:text-ink"
             }`}
           >
             {syncLabel}
@@ -136,7 +173,7 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
         ) : null}
       </header>
 
-      <main className="app-shell-main px-4 pb-32 pt-5 sm:px-12 sm:pb-24 sm:pt-10 lg:px-16">
+      <main className="app-shell-main px-4 pb-32 pt-4 sm:px-12 sm:pb-24 sm:pt-10 lg:px-16">
         <div className="mx-auto max-w-7xl">{children ?? <Outlet />}</div>
       </main>
     </div>

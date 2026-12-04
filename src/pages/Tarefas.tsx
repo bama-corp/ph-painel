@@ -122,6 +122,7 @@ export function Tarefas() {
   const [projectId, setProjectId] = useState("");
   const [focusToday, setFocus] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [err, setErr] = useState("");
   const [reviewDone, setReviewDone] = useState(() => isReviewMarkedDone(entityId, todayYmd()));
   const [weeklyDone, setWeeklyDone] = useState(false);
@@ -300,22 +301,27 @@ export function Tarefas() {
     setSearchParams(next, { replace: true });
   }
 
-  return (
-    <div className="page">
-      <PageHeader title={heading} mark={meta.tone}>
-        {isMine
-          ? "Dia primeiro. Áreas = a tua semana (tech / negócios / projeto / finanças / revisão)."
-          : `Pendentes de ${meta.full}. Vista do dia primeiro.`}{" "}
-        <Link to="/tarefas/sistema" className="border-b border-ink/25 pb-px hover:border-ink">
-          Sistema
-        </Link>
-        {" · "}
-        <Link to="/tarefas/rotina" className="border-b border-ink/25 pb-px hover:border-ink">
-          Rotina
-        </Link>
-      </PageHeader>
+  const filtersActive =
+    areaFilter !== "hoje" || bundleFilter !== "" || Boolean(projectFilter);
 
-      <div className="mt-4 border-l-2 border-copper pl-3">
+  return (
+    <div className="page tasks-app-page">
+      <div className="tasks-page-head-desktop">
+        <PageHeader title={heading} mark={meta.tone}>
+          {isMine
+            ? "Dia primeiro. Áreas = a tua semana (tech / negócios / projeto / finanças / revisão)."
+            : `Pendentes de ${meta.full}. Vista do dia primeiro.`}{" "}
+          <Link to="/tarefas/sistema" className="border-b border-ink/25 pb-px hover:border-ink">
+            Sistema
+          </Link>
+          {" · "}
+          <Link to="/tarefas/rotina" className="border-b border-ink/25 pb-px hover:border-ink">
+            Rotina
+          </Link>
+        </PageHeader>
+      </div>
+
+      <div className="tasks-day-strip mt-1 border-l-2 border-copper pl-3 sm:mt-4">
         <p className="text-sm text-ink/70">
           <span className="uppercase tracking-[0.12em] text-ink/40">{WEEKDAY_LABEL[todayWd]}</span>
           {" · "}
@@ -325,7 +331,7 @@ export function Tarefas() {
         </p>
       </div>
 
-      <div className="mt-6 flex flex-wrap items-center gap-3">
+      <div className="tasks-toolbar mt-4 sm:mt-6">
         <p className="text-sm text-ink/45">
           <span className="num text-ink/70">{openCount(tasks, entityId)}</span> abertas
           {" · "}
@@ -334,7 +340,7 @@ export function Tarefas() {
           <span className="num text-ink/70">{dayAgenda.length}</span> no dia
         </p>
         <span className="sep-line hidden min-w-[2rem] flex-1 sm:block" />
-        <div className="flex gap-1 text-xs uppercase tracking-[0.12em]" role="tablist" aria-label="Vista">
+        <div className="tasks-vista-bar app-seg-row" role="tablist" aria-label="Vista">
           {(
             [
               ["dia", "Dia"],
@@ -349,9 +355,7 @@ export function Tarefas() {
               type="button"
               role="tab"
               aria-selected={vista === id}
-              className={`min-h-10 px-3 sm:min-h-0 ${
-                vista === id ? "text-ink border-b border-ink" : "text-ink/40 hover:text-ink"
-              }`}
+              className={`app-seg ${vista === id ? "app-seg-active" : ""}`}
               onClick={() => {
                 setVista(id);
                 if (id === "lista") setListaAba("principais");
@@ -359,17 +363,17 @@ export function Tarefas() {
             >
               {label}
               {id === "lista" && listaRestantes.length > 0 ? (
-                <span className="ml-1.5 num text-[0.65rem] text-ink/35">{listaRestantes.length}</span>
+                <span className="ml-1 num text-[0.65rem] opacity-60">{listaRestantes.length}</span>
               ) : null}
               {id === "dia" && dayAgenda.length > 0 ? (
-                <span className="ml-1.5 num text-[0.65rem] text-ink/35">{dayAgenda.length}</span>
+                <span className="ml-1 num text-[0.65rem] opacity-60">{dayAgenda.length}</span>
               ) : null}
             </button>
           ))}
         </div>
         <button
           type="button"
-          className="btn-ghost"
+          className="btn-ghost hidden sm:inline-flex"
           onClick={() => {
             setShowForm((v) => !v);
             setErr("");
@@ -380,7 +384,7 @@ export function Tarefas() {
       </div>
 
       {projectFilter ? (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border border-ink/12 bg-wash/40 px-3 py-2.5 text-sm">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border border-ink/12 bg-wash/40 px-3 py-2.5 text-sm sm:mt-4">
           <p className="text-ink/65">
             Filtro projecto:{" "}
             <Link to={`/projectos/${projectFilter}`} className="border-b border-ink/25 hover:border-ink">
@@ -397,88 +401,102 @@ export function Tarefas() {
         </div>
       ) : null}
 
-      <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="Área">
+      <div className="tasks-filters-bar mt-3 sm:hidden">
         <button
           type="button"
-          role="tab"
-          aria-selected={areaFilter === "hoje"}
-          className={`min-h-9 border px-3 text-xs ${
-            areaFilter === "hoje"
-              ? "border-copper text-copper"
-              : "border-ink/15 text-ink/45 hover:border-ink/40"
-          }`}
-          onClick={() => setAreaFilter("hoje")}
+          className={`app-filter-toggle ${filtersOpen || filtersActive ? "is-active" : ""}`}
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen((v) => !v)}
         >
-          Foco de hoje
+          Filtros
+          {filtersActive ? <span className="app-filter-dot" aria-hidden /> : null}
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={areaFilter === ""}
-          className={`min-h-9 border px-3 text-xs ${
-            areaFilter === ""
-              ? "border-ink text-ink"
-              : "border-ink/15 text-ink/45 hover:border-ink/40"
-          }`}
-          onClick={() => setAreaFilter("")}
-        >
-          Todas as áreas
-        </button>
-        {TASK_AREAS.map((a) => (
-          <button
-            key={a}
-            type="button"
-            role="tab"
-            aria-selected={areaFilter === a}
-            className={`min-h-9 border px-3 text-xs ${
-              areaFilter === a
-                ? "border-ink text-ink"
-                : "border-ink/15 text-ink/45 hover:border-ink/40"
-            }`}
-            onClick={() => setAreaFilter(a)}
-          >
-            {TASK_AREA_LABEL[a]}
-            {areaCounts[a] > 0 ? (
-              <span className="ml-1.5 num text-ink/35">{areaCounts[a]}</span>
-            ) : null}
-          </button>
-        ))}
       </div>
 
-      {bundles.length > 0 ? (
-        <div className="mt-3 flex flex-wrap gap-2" role="tablist" aria-label="Conjunto">
+      <div className={`tasks-filters ${filtersOpen ? "is-open" : ""}`}>
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Área">
           <button
             type="button"
             role="tab"
-            aria-selected={bundleFilter === ""}
+            aria-selected={areaFilter === "hoje"}
             className={`min-h-9 border px-3 text-xs ${
-              bundleFilter === ""
+              areaFilter === "hoje"
+                ? "border-copper text-copper"
+                : "border-ink/15 text-ink/45 hover:border-ink/40"
+            }`}
+            onClick={() => setAreaFilter("hoje")}
+          >
+            Foco de hoje
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={areaFilter === ""}
+            className={`min-h-9 border px-3 text-xs ${
+              areaFilter === ""
                 ? "border-ink text-ink"
                 : "border-ink/15 text-ink/45 hover:border-ink/40"
             }`}
-            onClick={() => setBundleFilter("")}
+            onClick={() => setAreaFilter("")}
           >
-            Todos os conjuntos
+            Todas as áreas
           </button>
-          {bundles.map((b) => (
+          {TASK_AREAS.map((a) => (
             <button
-              key={b.id}
+              key={a}
               type="button"
               role="tab"
-              aria-selected={bundleFilter === b.id}
+              aria-selected={areaFilter === a}
               className={`min-h-9 border px-3 text-xs ${
-                bundleFilter === b.id
+                areaFilter === a
                   ? "border-ink text-ink"
                   : "border-ink/15 text-ink/45 hover:border-ink/40"
               }`}
-              onClick={() => setBundleFilter(b.id)}
+              onClick={() => setAreaFilter(a)}
             >
-              {b.label}
-              <span className="ml-1.5 num text-ink/35">{b.open}</span>
+              {TASK_AREA_LABEL[a]}
+              {areaCounts[a] > 0 ? (
+                <span className="ml-1.5 num text-ink/35">{areaCounts[a]}</span>
+              ) : null}
             </button>
           ))}
         </div>
-      ) : null}
+
+        {bundles.length > 0 ? (
+          <div className="mt-3 flex flex-wrap gap-2" role="tablist" aria-label="Conjunto">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={bundleFilter === ""}
+              className={`min-h-9 border px-3 text-xs ${
+                bundleFilter === ""
+                  ? "border-ink text-ink"
+                  : "border-ink/15 text-ink/45 hover:border-ink/40"
+              }`}
+              onClick={() => setBundleFilter("")}
+            >
+              Todos os conjuntos
+            </button>
+            {bundles.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                role="tab"
+                aria-selected={bundleFilter === b.id}
+                className={`min-h-9 border px-3 text-xs ${
+                  bundleFilter === b.id
+                    ? "border-ink text-ink"
+                    : "border-ink/15 text-ink/45 hover:border-ink/40"
+                }`}
+                onClick={() => setBundleFilter(b.id)}
+              >
+                {b.label}
+                <span className="ml-1.5 num text-ink/35">{b.open}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
 
       {showForm ? (
         <form onSubmit={onSubmit} className="panel mt-6 max-w-xl space-y-4">
@@ -1050,6 +1068,27 @@ export function Tarefas() {
           ) : null}
         </>
       )}
+
+      <div className="tasks-fab-bar sm:hidden">
+        <button
+          type="button"
+          className="tasks-fab-btn"
+          onClick={() => {
+            setShowForm((v) => !v);
+            setErr("");
+            if (!showForm) {
+              window.requestAnimationFrame(() => {
+                document.querySelector<HTMLElement>(".tasks-app-page form.panel")?.scrollIntoView({
+                  behavior: "smooth",
+                  block: "start",
+                });
+              });
+            }
+          }}
+        >
+          {showForm ? "Cancelar" : "Nova tarefa"}
+        </button>
+      </div>
     </div>
   );
 }
@@ -1144,6 +1183,7 @@ function TaskRow({
   const next = NEXT_STATUS[task.status];
   const [editTitle, setEditTitle] = useState(task.title);
   const [editNote, setEditNote] = useState(task.note);
+  const [moreOpen, setMoreOpen] = useState(false);
   const urgency = dueUrgency(task.due);
   const tier = impactTier(impactScore(task));
   const num = listNum ?? impactRank;
@@ -1151,6 +1191,7 @@ function TaskRow({
   useEffect(() => {
     setEditTitle(task.title);
     setEditNote(task.note);
+    setMoreOpen(false);
   }, [task.id, task.title, task.note]);
 
   function commitTitle() {
@@ -1173,13 +1214,13 @@ function TaskRow({
 
   return (
     <li
-      className={`min-h-[4.75rem] border-b border-ink/[0.07] py-4 sm:min-h-0 ${
+      className={`task-row-app min-h-[4.75rem] border-b border-ink/[0.07] py-4 sm:min-h-0 ${
         highlightTwoMin ? "bg-copper/[0.04] px-2 -mx-2 sm:px-3 sm:-mx-3" : ""
       }`}
     >
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-8">
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-baseline gap-x-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
             {num ? (
               <span className="num w-6 shrink-0 text-[0.7rem] text-ink/35">
                 {String(num).padStart(2, "0")}
@@ -1196,7 +1237,7 @@ function TaskRow({
               </span>
             ) : null}
             {task.bundle ? (
-              <span className="shrink-0 text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">
+              <span className="hidden shrink-0 text-[0.65rem] uppercase tracking-[0.14em] text-ink/40 sm:inline">
                 {bundleLabel(task.bundle)}
               </span>
             ) : null}
@@ -1206,41 +1247,43 @@ function TaskRow({
                 ≤2 min
               </span>
             ) : null}
-            <input
-              aria-label="Título"
-              className={`min-h-11 min-w-0 w-full border-b border-transparent bg-transparent font-display text-lg tracking-tight outline-none focus:border-ink/25 sm:min-h-0 ${
-                feita ? "text-ink/45 line-through" : "text-ink"
-              }`}
-              value={editTitle}
-              onChange={(e) => setEditTitle(e.target.value)}
-              onBlur={commitTitle}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  (e.target as HTMLInputElement).blur();
-                }
-                if (e.key === "Escape") {
-                  setEditTitle(task.title);
-                  (e.target as HTMLInputElement).blur();
-                }
-              }}
-            />
           </div>
+          <input
+            aria-label="Título"
+            className={`mt-1 min-h-11 min-w-0 w-full border-b border-transparent bg-transparent font-display text-[1.15rem] tracking-tight outline-none focus:border-ink/25 sm:min-h-0 sm:text-lg ${
+              feita ? "text-ink/45 line-through" : "text-ink"
+            }`}
+            value={editTitle}
+            onChange={(e) => setEditTitle(e.target.value)}
+            onBlur={commitTitle}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                (e.target as HTMLInputElement).blur();
+              }
+              if (e.key === "Escape") {
+                setEditTitle(task.title);
+                (e.target as HTMLInputElement).blur();
+              }
+            }}
+          />
           <textarea
             aria-label="Nota"
-            className="mt-1.5 w-full max-w-xl resize-y border-b border-transparent bg-transparent text-sm leading-relaxed text-ink/55 outline-none focus:border-ink/20"
+            className="task-row-note mt-1.5 w-full max-w-xl resize-y border-b border-transparent bg-transparent text-sm leading-relaxed text-ink/55 outline-none focus:border-ink/20"
             rows={editNote ? Math.min(4, editNote.split("\n").length + 1) : 1}
             placeholder="Nota…"
             value={editNote}
             onChange={(e) => setEditNote(e.target.value)}
             onBlur={commitNote}
           />
-          <TaskSubtasks
-            subtasks={task.subtasks ?? []}
-            onChange={(next) => onUpdate(task.id, { subtasks: next })}
-          />
+          <div className="task-row-subtasks">
+            <TaskSubtasks
+              subtasks={task.subtasks ?? []}
+              onChange={(next) => onUpdate(task.id, { subtasks: next })}
+            />
+          </div>
           <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[0.65rem] uppercase tracking-[0.14em] text-ink/35">
-            <span>{formatDatePt(task.at)}</span>
+            <span className="hidden sm:inline">{formatDatePt(task.at)}</span>
             {task.due ? (
               <span className={dueUrgencyClass(urgency)}>
                 {dueUrgencyLabel(urgency)} · {formatDatePt(task.due)}
@@ -1254,11 +1297,63 @@ function TaskRow({
           </p>
         </div>
 
-        <div className="flex w-full flex-wrap items-center gap-2 md:w-auto md:max-w-[18rem] md:shrink-0 md:justify-end lg:max-w-[22rem]">
+        <div className="task-row-primary">
+          {!feita ? (
+            <button
+              type="button"
+              className={`task-row-chip ${task.focusToday ? "is-on" : ""}`}
+              onClick={onToggleFocus}
+            >
+              {task.focusToday ? "Hoje ✓" : "Hoje"}
+            </button>
+          ) : null}
+          {next ? (
+            <button
+              type="button"
+              className="task-row-chip task-row-chip-primary"
+              onClick={() => onStatus(task.id, next)}
+            >
+              → {STATUS_LABEL[next]}
+            </button>
+          ) : null}
+          {feita ? (
+            <button
+              type="button"
+              className="task-row-chip"
+              onClick={() => onStatus(task.id, "para_fazer")}
+            >
+              Reabrir
+            </button>
+          ) : null}
           {!feita && (task.status === "inbox" || task.timeboxMin === 2 || highlightTwoMin) ? (
             <button
               type="button"
-              className="btn-ghost !min-h-11 flex-1 basis-[calc(50%-0.25rem)] py-2.5 text-xs sm:!min-h-0 sm:flex-none sm:basis-auto sm:py-1"
+              className="task-row-chip"
+              onClick={doTwoMin}
+              title="Regra dos 2 min — marcar como feita"
+            >
+              ≤2 min
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={`task-row-chip ${moreOpen ? "is-on" : ""}`}
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((v) => !v)}
+          >
+            Mais
+          </button>
+        </div>
+
+        <div
+          className={`task-row-controls flex w-full flex-wrap items-center gap-2 md:w-auto md:max-w-[18rem] md:shrink-0 md:justify-end lg:max-w-[22rem] ${
+            moreOpen ? "is-open" : ""
+          }`}
+        >
+          {!feita && (task.status === "inbox" || task.timeboxMin === 2 || highlightTwoMin) ? (
+            <button
+              type="button"
+              className="btn-ghost !min-h-11 flex-1 basis-[calc(50%-0.25rem)] py-2.5 text-xs sm:!min-h-0 sm:flex-none sm:basis-auto sm:py-1 task-row-desktop-only"
               onClick={doTwoMin}
               title="Regra dos 2 min — marcar como feita"
             >
@@ -1325,7 +1420,7 @@ function TaskRow({
           />
           <button
             type="button"
-            className={`min-h-11 flex-1 basis-[calc(50%-0.25rem)] px-3 text-xs uppercase tracking-[0.12em] sm:min-h-0 sm:flex-none sm:basis-auto sm:px-2 ${
+            className={`task-row-desktop-only min-h-11 flex-1 basis-[calc(50%-0.25rem)] px-3 text-xs uppercase tracking-[0.12em] sm:min-h-0 sm:flex-none sm:basis-auto sm:px-2 ${
               task.focusToday ? "text-pine" : "text-ink/40 hover:text-ink"
             }`}
             onClick={onToggleFocus}
@@ -1335,7 +1430,7 @@ function TaskRow({
           {next ? (
             <button
               type="button"
-              className="btn-ghost !min-h-11 flex-1 basis-[calc(50%-0.25rem)] py-2.5 text-xs sm:!min-h-0 sm:flex-none sm:basis-auto sm:py-1"
+              className="task-row-desktop-only btn-ghost !min-h-11 flex-1 basis-[calc(50%-0.25rem)] py-2.5 text-xs sm:!min-h-0 sm:flex-none sm:basis-auto sm:py-1"
               onClick={() => onStatus(task.id, next)}
             >
               → {STATUS_LABEL[next]}
@@ -1344,7 +1439,7 @@ function TaskRow({
           {feita ? (
             <button
               type="button"
-              className="btn-ghost !min-h-11 flex-1 py-2.5 text-xs sm:!min-h-0 sm:flex-none sm:py-1"
+              className="task-row-desktop-only btn-ghost !min-h-11 flex-1 py-2.5 text-xs sm:!min-h-0 sm:flex-none sm:py-1"
               onClick={() => onStatus(task.id, "para_fazer")}
             >
               Reabrir

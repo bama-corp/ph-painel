@@ -308,17 +308,17 @@ export function ExperienciaBiblioteca() {
 
       <Section title="Filtros" mark="moss" className="mt-12" hint="Dados no Neon PH.">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Tipo">
+          <div className="app-seg-row sm:flex sm:flex-wrap sm:gap-2" role="tablist" aria-label="Tipo">
             {FILTERS.map((f) => (
               <button
                 key={f.value || "all"}
                 type="button"
                 role="tab"
                 aria-selected={kind === f.value}
-                className={`min-h-9 border px-3 text-xs ${
+                className={`app-seg sm:min-h-9 sm:rounded-none sm:px-3 sm:text-xs ${
                   kind === f.value
-                    ? "border-moss text-moss"
-                    : "border-ink/15 text-ink/45 hover:border-ink/40"
+                    ? "app-seg-active sm:border sm:border-moss sm:bg-transparent sm:text-moss"
+                    : "sm:border sm:border-ink/15 sm:bg-transparent sm:text-ink/45"
                 }`}
                 onClick={() => setKind(f.value)}
               >

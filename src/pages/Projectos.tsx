@@ -138,13 +138,15 @@ function ProjectosLista({ filterEntity }: { filterEntity: EntityId | "all" }) {
   }
 
   return (
-    <div className="page">
-      <PageHeader title={listTitle} mark="ink">
-        Gestão de projectos com o que já tens nas Tarefas: progresso, quadro, prazos e Eisenhower.
-        Cada projecto é o contentor; as tarefas são o trabalho.
-      </PageHeader>
+    <div className="page projectos-app-page">
+      <div className="projectos-page-head-desktop">
+        <PageHeader title={listTitle} mark="ink">
+          Gestão de projectos com o que já tens nas Tarefas: progresso, quadro, prazos e Eisenhower.
+          Cada projecto é o contentor; as tarefas são o trabalho.
+        </PageHeader>
+      </div>
 
-      <div className="mt-6 flex flex-wrap items-center gap-4">
+      <div className="mt-2 hidden flex-wrap items-center gap-4 sm:mt-6 sm:flex">
         <button
           type="button"
           onClick={() => setShowForm((v) => !v)}
@@ -155,7 +157,7 @@ function ProjectosLista({ filterEntity }: { filterEntity: EntityId | "all" }) {
       </div>
 
       {showForm ? (
-        <form onSubmit={onSubmit} className="mt-5 max-w-xl space-y-4">
+        <form onSubmit={onSubmit} className="mt-4 max-w-xl space-y-4 sm:mt-5">
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -203,7 +205,7 @@ function ProjectosLista({ filterEntity }: { filterEntity: EntityId | "all" }) {
         </form>
       ) : null}
 
-      <div className="mt-10 space-y-10">
+      <div className="mt-6 space-y-8 sm:mt-10 sm:space-y-10">
         {groups.map((g) => (
           <section key={g.status}>
             <h2 className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">
@@ -212,7 +214,7 @@ function ProjectosLista({ filterEntity }: { filterEntity: EntityId | "all" }) {
             {g.items.length === 0 ? (
               <p className="mt-3 text-sm text-ink/40">Nenhum projecto activo.</p>
             ) : (
-              <ul className="mt-3 divide-y divide-ink/10 border-y border-ink/10">
+              <ul className="projectos-list mt-2 sm:mt-3 sm:divide-y sm:divide-ink/10 sm:border-y sm:border-ink/10">
                 {g.items.map((p) => (
                   <ProjectCard key={p.id} project={p} tasks={tasks} />
                 ))}
@@ -220,6 +222,25 @@ function ProjectosLista({ filterEntity }: { filterEntity: EntityId | "all" }) {
             )}
           </section>
         ))}
+      </div>
+
+      <div className="tasks-fab-bar sm:hidden">
+        <button
+          type="button"
+          className="tasks-fab-btn"
+          onClick={() => {
+            setShowForm((v) => !v);
+            if (!showForm) {
+              window.requestAnimationFrame(() => {
+                document
+                  .querySelector<HTMLElement>(".projectos-app-page form")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              });
+            }
+          }}
+        >
+          {showForm ? "Cancelar" : "Novo projecto"}
+        </button>
       </div>
     </div>
   );
@@ -239,33 +260,38 @@ function ProgressBar({ pct, overdue }: { pct: number; overdue?: boolean }) {
 function ProjectCard({ project, tasks }: { project: Project; tasks: Task[] }) {
   const s = projectStats(project, tasks);
   return (
-    <li>
+    <li className="projectos-card">
       <Link
         to={`/projectos/${project.id}`}
-        className="block py-4 transition-colors hover:bg-wash/40"
+        className="projectos-card-link block py-3.5 transition-colors hover:bg-wash/40 sm:py-4"
       >
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <span>
-            <span className="font-display text-xl tracking-tight text-ink">{project.name}</span>
-            <span className="ml-3 text-[0.65rem] uppercase tracking-[0.12em] text-ink/40">
-              {ENTITY[project.entityId]?.short ?? project.entityId}
-            </span>
-            {s.projectOverdue ? (
-              <span className="ml-2 text-[0.65rem] uppercase tracking-[0.12em] text-rust">Atrasado</span>
-            ) : null}
-          </span>
-          <span className="text-sm text-ink/50">
-            <span className="num">{s.progressPct}%</span>
-            <span className="mx-1.5 text-ink/25">·</span>
-            {s.open} por fazer
-            {s.done ? ` · ${s.done} feitas` : ""}
-            {s.overdueTasks > 0 ? (
-              <span className="ml-2 text-rust">{s.overdueTasks} atrasada(s)</span>
-            ) : null}
-            {project.due ? <span className="num ml-3 text-ink/40">{project.due}</span> : null}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="font-display text-[1.15rem] tracking-tight text-ink sm:text-xl">
+                {project.name}
+              </span>
+              <span className="text-[0.65rem] uppercase tracking-[0.12em] text-ink/40">
+                {ENTITY[project.entityId]?.short ?? project.entityId}
+              </span>
+              {s.projectOverdue ? (
+                <span className="text-[0.65rem] uppercase tracking-[0.12em] text-rust">Atrasado</span>
+              ) : null}
+            </div>
+            <p className="mt-1 text-sm text-ink/50">
+              <span className="num text-ink/70">{s.progressPct}%</span>
+              <span className="mx-1.5 text-ink/25">·</span>
+              {s.open} abertas
+              {s.overdueTasks > 0 ? (
+                <span className="ml-2 text-rust">{s.overdueTasks} atras.</span>
+              ) : null}
+            </p>
+            <ProgressBar pct={s.progressPct} overdue={s.projectOverdue || s.overdueTasks > 0} />
+          </div>
+          <span className="projectos-card-chevron mt-1 shrink-0 text-ink/25" aria-hidden>
+            ›
           </span>
         </div>
-        <ProgressBar pct={s.progressPct} overdue={s.projectOverdue || s.overdueTasks > 0} />
       </Link>
     </li>
   );
@@ -401,20 +427,23 @@ function ProjectoDetalhe({ id }: { id: string }) {
   }
 
   return (
-    <div className="page">
-      <Link to={backTo} className="text-[0.75rem] uppercase tracking-[0.12em] text-ink/45 hover:text-ink">
-        ← Projectos
+    <div className="page projectos-detail-page">
+      <Link
+        to={backTo}
+        className="inline-flex min-h-10 items-center text-[0.75rem] uppercase tracking-[0.12em] text-ink/45 hover:text-ink"
+      >
+        ← Voltar
       </Link>
 
-      <div className="mt-6 max-w-2xl">
+      <div className="mt-3 max-w-2xl sm:mt-6">
         <input
-          className="w-full border-b border-ink/15 bg-transparent py-1 font-display text-[clamp(1.6rem,4vw,2.2rem)] font-semibold tracking-tight text-ink outline-none focus:border-ink"
+          className="w-full border-b border-ink/15 bg-transparent py-1 font-display text-[1.45rem] font-semibold tracking-tight text-ink outline-none focus:border-ink sm:text-[clamp(1.6rem,4vw,2.2rem)]"
           value={project.name}
           onChange={(e) => update(project.id, { name: e.target.value })}
           aria-label="Nome do projecto"
         />
         <textarea
-          className="mt-3 w-full resize-none border-b border-ink/10 bg-transparent py-2 text-sm leading-relaxed text-ink/65 outline-none placeholder:text-ink/30 focus:border-ink"
+          className="mt-2 w-full resize-none border-b border-ink/10 bg-transparent py-2 text-sm leading-relaxed text-ink/65 outline-none placeholder:text-ink/30 focus:border-ink sm:mt-3"
           rows={2}
           value={project.note}
           onChange={(e) => update(project.id, { note: e.target.value })}
@@ -423,16 +452,18 @@ function ProjectoDetalhe({ id }: { id: string }) {
       </div>
 
       {next ? (
-        <div className="mt-8 border border-ink/12 bg-wash/40 p-4">
+        <div className="projectos-next-card mt-5 border border-ink/12 bg-wash/40 p-3.5 sm:mt-8 sm:p-4">
           <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">Próxima acção</p>
-          <p className="mt-2 font-display text-lg tracking-tight text-ink">{next.title}</p>
+          <p className="mt-2 font-display text-[1.05rem] tracking-tight text-ink sm:text-lg">
+            {next.title}
+          </p>
           <p className="mt-1 text-xs text-ink/45">
             {STATUS_LABEL[next.status]}
             {next.due ? ` · prazo ${next.due}` : ""}
             {next.focusToday ? " · no foco de hoje" : ""}
             {next.quadrant ? ` · ${QUADRANT_LABEL[next.quadrant]}` : ""}
           </p>
-          <div className="mt-3 flex flex-wrap gap-3">
+          <div className="mt-3 flex flex-wrap gap-2 sm:gap-3">
             <button type="button" className="btn-ghost text-sm" onClick={() => advance(next)}>
               Avançar
             </button>
@@ -446,10 +477,10 @@ function ProjectoDetalhe({ id }: { id: string }) {
           </div>
         </div>
       ) : (
-        <p className="mt-8 text-sm text-ink/40">Sem próxima acção — todas feitas ou vazias.</p>
+        <p className="mt-5 text-sm text-ink/40 sm:mt-8">Sem próxima acção — todas feitas ou vazias.</p>
       )}
 
-      <dl className="mt-8 grid gap-6 border-y border-ink/12 py-6 sm:grid-cols-4">
+      <dl className="projectos-stats mt-5 grid grid-cols-2 gap-4 border-y border-ink/12 py-4 sm:mt-8 sm:grid-cols-4 sm:gap-6 sm:py-6">
         <div>
           <dt className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">Progresso</dt>
           <dd className="num mt-1 text-xl text-ink">{stats.progressPct}%</dd>
@@ -781,7 +812,11 @@ function ProjectoDetalhe({ id }: { id: string }) {
         </div>
       ) : null}
 
-      <div className="mt-8 flex gap-4 text-[0.7rem] uppercase tracking-[0.14em]">
+      <div
+        className="projectos-vista-bar app-seg-row mt-6 sm:mt-8"
+        role="tablist"
+        aria-label="Vista do projecto"
+      >
         {(
           [
             ["lista", "Lista"],
@@ -792,7 +827,9 @@ function ProjectoDetalhe({ id }: { id: string }) {
           <button
             key={key}
             type="button"
-            className={view === key ? "text-ink" : "text-ink/35 hover:text-ink"}
+            role="tab"
+            aria-selected={view === key}
+            className={`app-seg ${view === key ? "app-seg-active" : ""}`}
             onClick={() => setView(key)}
           >
             {label}

@@ -1,10 +1,19 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { ENTITY } from "../domain/labels";
-import { openCount, TASK_ALERTS_NAV, TASK_CALENDAR_NAV, TASK_NAV, TASK_ROUTINE_NAV, TASK_SYSTEM_NAV } from "../domain/tasks";
+import {
+  openCount,
+  TASK_ALERTS_NAV,
+  TASK_CALENDAR_NAV,
+  TASK_NAV,
+  TASK_ROUTINE_NAV,
+  TASK_SYSTEM_NAV,
+} from "../domain/tasks";
 import { useTasks } from "../domain/tasksStore";
 import { FloatingPomodoro } from "./FloatingPomodoro";
 import { TarefasAssistenteFab } from "../pages/TarefasAssistente";
+
+const TOOL_NAV = [TASK_CALENDAR_NAV, TASK_ROUTINE_NAV, TASK_ALERTS_NAV, TASK_SYSTEM_NAV] as const;
 
 export function TasksShell({ children }: { children?: ReactNode }) {
   const { tasks, syncStatus, syncError, pushNow } = useTasks();
@@ -12,7 +21,7 @@ export function TasksShell({ children }: { children?: ReactNode }) {
   const navRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const active = navRef.current?.querySelector(".nav-link-active");
+    const active = navRef.current?.querySelector(".nav-link-active, .app-seg-active");
     active?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
   }, [pathname]);
 
@@ -24,16 +33,20 @@ export function TasksShell({ children }: { children?: ReactNode }) {
         : syncStatus === "loading"
           ? "A carregar…"
           : syncStatus === "local"
-            ? "Só local (sem TASKS_DATABASE_URL)"
+            ? "Só local"
             : syncStatus === "offline"
-              ? "Offline (cache local)"
+              ? "Offline"
               : "Erro sync";
+
+  const syncHot =
+    syncStatus === "error" || syncStatus === "local" || syncStatus === "offline";
 
   return (
     <div className="min-h-screen">
-      <header className="app-shell-header px-4 pt-5 sm:px-12 sm:pt-8 lg:px-16">
+      <header className="app-shell-header tasks-app-header px-4 pt-5 sm:px-12 sm:pt-8 lg:px-16">
         <div className="mx-auto max-w-7xl">
-          <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+          {/* Desktop brand */}
+          <div className="hidden flex-wrap items-end gap-x-4 gap-y-2 sm:flex">
             <NavLink
               to="/"
               className="brand inline-flex items-end gap-0.5 text-[1.85rem] text-ink transition-opacity hover:opacity-70 sm:-ml-0.5 sm:gap-1 sm:text-[2.35rem]"
@@ -52,9 +65,34 @@ export function TasksShell({ children }: { children?: ReactNode }) {
             <span className="eyebrow mb-1.5">Tarefas</span>
           </div>
 
+          {/* Mobile app bar */}
+          <div className="flex items-center justify-between gap-3 sm:hidden">
+            <div>
+              <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">Tarefas</p>
+              <h1 className="font-display text-[1.45rem] font-semibold tracking-tight text-ink">
+                {TASK_NAV.find((l) =>
+                  l.to === "/tarefas" ? pathname === "/tarefas" || pathname === "/tarefas/" : pathname.startsWith(l.to),
+                )?.label ??
+                  TOOL_NAV.find((l) => pathname.startsWith(l.to))?.label ??
+                  "Minhas"}
+              </h1>
+            </div>
+            <button
+              type="button"
+              title={syncError || "Forçar sync"}
+              onClick={() => void pushNow()}
+              className={`min-h-10 shrink-0 text-[0.7rem] tracking-wide ${
+                syncHot ? "text-rust" : "text-ink/40"
+              }`}
+            >
+              {syncLabel}
+            </button>
+          </div>
+
+          {/* Âmbito — pills no mobile, nav-link no desktop */}
           <nav
             ref={navRef}
-            className="shell-nav mt-4 sm:mt-5"
+            className="app-seg-row mt-4 sm:shell-nav sm:mt-5"
             aria-label="Âmbito das tarefas"
           >
             {TASK_NAV.map((l) => {
@@ -65,52 +103,47 @@ export function TasksShell({ children }: { children?: ReactNode }) {
                   to={l.to}
                   end={l.to === "/tarefas"}
                   className={({ isActive }) =>
-                    isActive ? "nav-link nav-link-active" : "nav-link"
+                    [
+                      "app-seg sm:nav-link",
+                      isActive ? "app-seg-active sm:nav-link-active" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")
                   }
                 >
                   {l.label}
                   {n > 0 ? (
-                    <span className="ml-1.5 num text-[0.65rem] text-ink/35">{n}</span>
+                    <span className="ml-1 num text-[0.65rem] opacity-60">{n}</span>
                   ) : null}
                 </NavLink>
               );
             })}
-            <NavLink
-              to={TASK_CALENDAR_NAV.to}
-              className={({ isActive }) =>
-                isActive ? "nav-link nav-link-active" : "nav-link"
-              }
-            >
-              {TASK_CALENDAR_NAV.label}
-            </NavLink>
-            <NavLink
-              to={TASK_ROUTINE_NAV.to}
-              className={({ isActive }) =>
-                isActive ? "nav-link nav-link-active" : "nav-link"
-              }
-            >
-              {TASK_ROUTINE_NAV.label}
-            </NavLink>
-            <NavLink
-              to={TASK_ALERTS_NAV.to}
-              className={({ isActive }) =>
-                isActive ? "nav-link nav-link-active" : "nav-link"
-              }
-            >
-              {TASK_ALERTS_NAV.label}
-            </NavLink>
-            <NavLink
-              to={TASK_SYSTEM_NAV.to}
-              className={({ isActive }) =>
-                isActive ? "nav-link nav-link-active" : "nav-link"
-              }
-            >
-              {TASK_SYSTEM_NAV.label}
-            </NavLink>
+          </nav>
+
+          <nav
+            className="app-seg-row mt-2 sm:mt-3 sm:flex sm:flex-wrap sm:gap-x-5"
+            aria-label="Ferramentas de tarefas"
+          >
+            {TOOL_NAV.map((l) => (
+              <NavLink
+                key={l.to}
+                to={l.to}
+                className={({ isActive }) =>
+                  [
+                    "app-seg app-seg-soft sm:nav-link",
+                    isActive ? "app-seg-active sm:nav-link-active" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")
+                }
+              >
+                {l.label}
+              </NavLink>
+            ))}
           </nav>
         </div>
 
-        <div className="mx-auto mt-4 flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 sm:mt-6">
+        <div className="mx-auto mt-4 hidden max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 sm:mt-6 sm:flex">
           <span className="mark hidden sm:inline-block" aria-hidden />
           <span className="sep-line hidden min-w-[3rem] flex-1 sm:block" />
           <p className="app-shell-lede text-[0.75rem] leading-snug text-ink/45 sm:text-[0.78rem]">
@@ -122,9 +155,7 @@ export function TasksShell({ children }: { children?: ReactNode }) {
             title={syncError || "Forçar gravação na BD de tarefas"}
             onClick={() => void pushNow()}
             className={`text-[0.72rem] tracking-wide ${
-              syncStatus === "error" || syncStatus === "local" || syncStatus === "offline"
-                ? "text-rust"
-                : "text-ink/40 hover:text-ink"
+              syncHot ? "text-rust" : "text-ink/40 hover:text-ink"
             }`}
           >
             {syncLabel}
@@ -150,7 +181,7 @@ export function TasksShell({ children }: { children?: ReactNode }) {
         ) : null}
       </header>
 
-      <main className="app-shell-main px-4 pb-32 pt-5 sm:px-12 sm:pb-24 sm:pt-10 lg:px-16">
+      <main className="app-shell-main px-4 pb-32 pt-4 sm:px-12 sm:pb-24 sm:pt-10 lg:px-16">
         {children ?? <Outlet />}
       </main>
 
