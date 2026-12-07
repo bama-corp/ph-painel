@@ -1,3 +1,4 @@
+import { normalizeCompanies } from "./companies";
 import { applyDeallocateAll, partyOf, postLiquidityAdjustment, snapEntityLiveTotal } from "./engine";
 import {
   ACCOUNT_SNAPSHOT,
@@ -223,6 +224,16 @@ export function migrate(state: AppState): AppState {
       ? state.month
       : nowMonth;
 
+  const companies = normalizeCompanies(state.companies);
+  const companyIdSet = new Set(companies.map((c) => c.id));
+  const hiddenCompanyIds = [
+    ...new Set(
+      (Array.isArray(state.hiddenCompanyIds) ? state.hiddenCompanyIds : []).filter((id) =>
+        companyIdSet.has(String(id)),
+      ),
+    ),
+  ];
+
   let next: AppState = {
     ...state,
     schemaVersion: SCHEMA_VERSION,
@@ -230,6 +241,8 @@ export function migrate(state: AppState): AppState {
     month,
     notes: state.notes ?? [],
     removedPartyIds,
+    hiddenCompanyIds,
+    companies,
     movements: (state.movements ?? []).map((m) => {
       const raw = m as Movement & { project_id?: string };
       const projectId = String(raw.projectId ?? raw.project_id ?? "").trim();
@@ -342,6 +355,19 @@ export function migrate(state: AppState): AppState {
         ...next,
         parties: next.parties.map((p) => (p.id === party.id ? { ...p, opening } : p)),
       };
+    }
+  }
+
+  // v28 — BAI 1 = extracto 1.670.335,05 (saldo vivo).
+  if (fromVersion < 28) {
+    const target = ACCOUNT_SNAPSHOT.bai;
+    if (next.accounts.some((a) => a.id === "bai")) {
+      const r = postLiquidityAdjustment(next, "bai", target, {
+        at: next.asOf,
+        id: "ajuste-v28-bai",
+        note: "Extracto BAI 1 — 6 dez 2026",
+      });
+      if (r.ok) next = r.state;
     }
   }
 

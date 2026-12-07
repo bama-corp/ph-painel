@@ -1,10 +1,11 @@
+import { SEED_COMPANIES } from "./companies";
 import type { AppState } from "./types";
 import { SCHEMA_VERSION } from "./types";
 import { currentMonthIso, todayIso } from "./money";
 
-/** Extracto 2 nov 2026 — saldo vivo de cada conta (não só o opening). */
+/** Extracto — saldo vivo de cada conta (não só o opening). BAI 1: 6 dez 2026. */
 export const ACCOUNT_SNAPSHOT: Record<string, number> = {
-  bai: 880000,
+  bai: 1_670_335.05,
   bfa: 1441.2,
   atlantico: 43416.03,
   stand: 1775.25,
@@ -188,5 +189,7 @@ export function seedState(): AppState {
     },
     notes: [],
     removedPartyIds: [],
+    hiddenCompanyIds: [],
+    companies: SEED_COMPANIES.map((c) => ({ ...c })),
   };
 }

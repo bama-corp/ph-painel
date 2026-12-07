@@ -1,5 +1,6 @@
-import { ENTITY } from "./labels";
-import type { EntityId } from "./types";
+import { activeCompanies } from "./companies";
+import { ENTITY, entityMeta } from "./labels";
+import type { AppState, EntityId } from "./types";
 import { COMPANIES } from "./types";
 
 export type ProjectStatus = "activo" | "parado" | "fechado";
@@ -254,28 +255,68 @@ export const PROJECT_NAV: {
   })),
 ];
 
-const PROJECT_PATH_SEGMENTS = new Set([
-  "minhas",
-  ...COMPANIES.map((id) => ENTITY[id].path.replace(/^\//, "")),
-]);
+type CompanyState = Pick<AppState, "companies" | "hiddenCompanyIds">;
+
+/** PROJECT_NAV sem empresas ocultas/arquivadas (Finanças → Gerir). */
+export function projectNavFor(state: CompanyState) {
+  const hidden = new Set(state.hiddenCompanyIds ?? []);
+  return [
+    { to: "/projectos", label: "Todos", entityId: "all" as const, end: true },
+    { to: "/projectos/minhas", label: "Minhas", entityId: "pessoal" as EntityId, end: true },
+    ...activeCompanies(state)
+      .filter((c) => !hidden.has(c.id))
+      .map((c) => {
+        const seg = c.path.startsWith("/e/") ? c.id : c.path.replace(/^\//, "");
+        return {
+          to: `/projectos/${seg}`,
+          label: c.short,
+          entityId: c.id as EntityId,
+          end: true,
+        };
+      }),
+  ];
+}
 
 /** Segmento de URL → filtro de entidade. `undefined` / desconhecido = detalhe. */
-export function entityFromProjectsPath(segment: string | undefined): EntityId | "all" | null {
+export function entityFromProjectsPath(
+  segment: string | undefined,
+  state?: Pick<AppState, "companies">,
+): EntityId | "all" | null {
   if (!segment) return "all";
   if (segment === "minhas") return "pessoal";
-  const hit = COMPANIES.find((id) => ENTITY[id].path === `/${segment}`);
+  if (state) {
+    const hit = activeCompanies(state).find(
+      (c) => c.id === segment || c.path === `/${segment}` || c.path === `/e/${segment}`,
+    );
+    if (hit) return hit.id;
+  }
+  const hit = COMPANIES.find((id) => ENTITY[id]?.path === `/${segment}`);
   return hit ?? null;
 }
 
-export function isProjectsNavSegment(segment: string | undefined): boolean {
+export function isProjectsNavSegment(
+  segment: string | undefined,
+  state?: Pick<AppState, "companies">,
+): boolean {
   if (!segment) return true;
-  return PROJECT_PATH_SEGMENTS.has(segment);
+  if (segment === "minhas") return true;
+  if (state) {
+    return activeCompanies(state).some(
+      (c) => c.id === segment || c.path === `/${segment}` || c.path === `/e/${segment}`,
+    );
+  }
+  return COMPANIES.some((id) => ENTITY[id]?.path === `/${segment}`);
 }
 
-export function projectsPathFor(entityId: EntityId | "all"): string {
+export function projectsPathFor(
+  entityId: EntityId | "all",
+  state?: Pick<AppState, "companies">,
+): string {
   if (entityId === "all") return "/projectos";
   if (entityId === "pessoal") return "/projectos/minhas";
-  return `/projectos${ENTITY[entityId].path}`;
+  const meta = entityMeta(state, entityId);
+  const seg = meta.path.startsWith("/e/") ? entityId : meta.path.replace(/^\//, "");
+  return `/projectos/${seg}`;
 }
 
 /** Contagem de projectos activos por âmbito (para badges do menu). */

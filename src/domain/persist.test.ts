@@ -458,6 +458,55 @@ describe("Passo 8 — schema / migration / export", () => {
     expect(liquidityOf(next, "bai")).toBe(baiBefore);
   });
 
+  it("migrate preenche hiddenCompanyIds e companies quando faltam", () => {
+    const base = seedState();
+    const legacy = {
+      ...base,
+      schemaVersion: 28,
+    } as unknown as AppState;
+    delete (legacy as { hiddenCompanyIds?: unknown }).hiddenCompanyIds;
+    delete (legacy as { companies?: unknown }).companies;
+
+    const next = migrate(legacy);
+    expect(next.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(next.hiddenCompanyIds).toEqual([]);
+    expect(next.companies.map((c) => c.id)).toEqual(["cw", "rove", "picasso", "ph"]);
+  });
+
+  it("migrate preserva hiddenCompanyIds válidos e descarta ids inválidos", () => {
+    const base = seedState();
+    const legacy = {
+      ...base,
+      schemaVersion: 28,
+      hiddenCompanyIds: ["picasso", "nope", "ph"],
+    } as unknown as AppState;
+
+    const next = migrate(legacy);
+    expect(next.hiddenCompanyIds).toEqual(["picasso", "ph"]);
+  });
+
+  it("migrate v27→v28 põe BAI 1 no extracto 1.670.335,05", () => {
+    const base = seedState();
+    const legacy = {
+      ...base,
+      schemaVersion: 27,
+      accounts: base.accounts.map((a) =>
+        a.id === "bai" ? { ...a, opening: 880_000 } : a,
+      ),
+      movements: base.movements.filter(
+        (m) =>
+          !(
+            (m.from?.type === "liquidity" && m.from.id === "bai") ||
+            (m.to?.type === "liquidity" && m.to.id === "bai")
+          ),
+      ),
+    } as unknown as AppState;
+
+    const next = migrate(legacy);
+    expect(next.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(liquidityOf(next, "bai")).toBe(1_670_335.05);
+  });
+
   it("migrate v24→v25 elimina a custódia Tuni, sem mexer nas contas nem na dívida própria", () => {
     const base = seedState();
     const standBefore = liquidityOf(base, "stand");
@@ -502,7 +551,7 @@ describe("Passo 8 — schema / migration / export", () => {
 
     const next = migrate(legacy);
     expect(next.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(next.accounts.find((a) => a.id === "bai")?.opening).toBe(880000);
+    expect(next.accounts.find((a) => a.id === "bai")?.opening).toBe(ACCOUNT_SNAPSHOT.bai);
     expect(next.accounts.find((a) => a.id === "bai")?.name).toBe("BAI 1");
     expect(next.accounts.find((a) => a.id === "cw-caixa")?.opening).toBe(46210);
     expect(next.accounts.find((a) => a.id === "cw-bai2")?.opening).toBe(29772.33);

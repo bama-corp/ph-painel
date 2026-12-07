@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { triggerServerNotify } from "../domain/deviceNotify";
-import { ENTITY } from "../domain/labels";
+import { entityMeta } from "../domain/labels";
 import { formatDatePt, todayIso } from "../domain/money";
 import {
   composeEventNote,
@@ -26,19 +26,27 @@ import { Select, type SelectOption } from "../ui/Select";
 import { TaskSubtasks } from "../ui/TaskSubtasks";
 import { DateField } from "../ui/DateField";
 import { Mark, PageHeader } from "../ui/Page";
-import type { EntityId } from "../domain/types";
-import { COMPANIES } from "../domain/types";
+import { activeCompanies } from "../domain/companies";
+import { useStore } from "../domain/store";
+import type { AppState, EntityId } from "../domain/types";
 
 type CalKind = "prazos" | "postagem" | "eventos";
 
-const ENTITY_OPTIONS: SelectOption<EntityId>[] = [
-  { value: "pessoal", label: "Minhas", tone: "pine" },
-  ...COMPANIES.map((id) => ({
-    value: id,
-    label: ENTITY[id].short,
-    tone: "moss" as const,
-  })),
-];
+function entityOptionsFor(
+  state: Pick<AppState, "companies" | "hiddenCompanyIds">,
+): SelectOption<EntityId>[] {
+  const hidden = new Set(state.hiddenCompanyIds ?? []);
+  return [
+    { value: "pessoal", label: "Minhas", tone: "pine" },
+    ...activeCompanies(state)
+      .filter((c) => !hidden.has(c.id))
+      .map((c) => ({
+        value: c.id as EntityId,
+        label: c.short,
+        tone: "moss" as const,
+      })),
+  ];
+}
 
 const QUADRANT_OPTIONS: SelectOption<TaskQuadrant>[] = [
   { value: "", label: "— Eisenhower", tone: "soft" },
@@ -63,6 +71,7 @@ const DAY_BLOCK_OPTIONS: SelectOption<TaskDayBlock>[] = [
 
 export function TarefasCalendario() {
   const { tasks, add, setStatus, setQuadrant, toggleFocusToday, update, remove } = useTasks();
+  const { state: financeState } = useStore();
   const confirm = useConfirm();
   const [kind, setKind] = useState<CalKind>("prazos");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -177,8 +186,8 @@ export function TarefasCalendario() {
             selected ? (
               <>
                 <p className="eyebrow mb-3 flex items-center gap-2">
-                  <Mark tone={ENTITY[selected.entityId].tone} />
-                  {ENTITY[selected.entityId].short}
+                  <Mark tone={entityMeta(financeState, selected.entityId).tone} />
+                  {entityMeta(financeState, selected.entityId).short}
                   {" · "}
                   {selected.due ? `prazo ${formatDatePt(selected.due)}` : "Sem prazo"}
                 </p>
@@ -440,6 +449,8 @@ function EventForm({
     entityId: EntityId;
   }) => boolean;
 }) {
+  const { state: financeState } = useStore();
+  const entityOptions = useMemo(() => entityOptionsFor(financeState), [financeState]);
   const [title, setTitle] = useState("");
   const [due, setDue] = useState(() => todayIso());
   const [time, setTime] = useState("");
@@ -496,7 +507,7 @@ function EventForm({
             <Select
               value={entityId}
               onChange={setEntityId}
-              options={ENTITY_OPTIONS}
+              options={entityOptions}
               aria-label="Âmbito"
             />
           </div>
@@ -530,6 +541,8 @@ function EventDetail({
   onRemove: () => void;
   onClose: () => void;
 }) {
+  const { state: financeState } = useStore();
+  const meta = entityMeta(financeState, task.entityId);
   const parsed = parseEventNote(task.note);
   const [title, setTitle] = useState(task.title);
   const [time, setTime] = useState(parsed.time);
@@ -559,8 +572,8 @@ function EventDetail({
   return (
     <div>
       <p className="eyebrow mb-3 flex items-center gap-2">
-        <Mark tone={ENTITY[task.entityId].tone} />
-        {ENTITY[task.entityId].short}
+        <Mark tone={meta.tone} />
+        {meta.short}
         {task.due ? ` · ${formatDatePt(task.due)}` : ""}
       </p>
       <input

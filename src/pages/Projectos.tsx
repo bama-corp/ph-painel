@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { activeCompanies } from "../domain/companies";
 import { ENTITY } from "../domain/labels";
 import { todayIso } from "../domain/money";
 import { activeSkills } from "../domain/experiencia";
@@ -22,6 +23,7 @@ import {
   tasksOfProject,
 } from "../domain/projectStats";
 import { useProjects } from "../domain/projectsStore";
+import { useStore } from "../domain/store";
 import {
   KANBAN_COLUMNS,
   NEXT_STATUS,
@@ -33,22 +35,28 @@ import {
   type TaskStatus,
 } from "../domain/tasks";
 import { useTasks } from "../domain/tasksStore";
-import type { EntityId } from "../domain/types";
-import { COMPANIES } from "../domain/types";
+import type { AppState, EntityId } from "../domain/types";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { EisenhowerMatrix } from "../ui/EisenhowerMatrix";
 import { PageHeader } from "../ui/Page";
 import { Select, type SelectOption } from "../ui/Select";
 import { TaskSubtasks } from "../ui/TaskSubtasks";
 
-const ENTITY_OPTIONS: SelectOption<EntityId>[] = [
-  { value: "pessoal", label: "Minhas", tone: "pine" },
-  ...COMPANIES.map((id) => ({
-    value: id,
-    label: ENTITY[id].short,
-    tone: "moss" as const,
-  })),
-];
+function entityOptionsFor(
+  state: Pick<AppState, "companies" | "hiddenCompanyIds">,
+): SelectOption<EntityId>[] {
+  const hidden = new Set(state.hiddenCompanyIds ?? []);
+  return [
+    { value: "pessoal", label: "Minhas", tone: "pine" },
+    ...activeCompanies(state)
+      .filter((c) => !hidden.has(c.id))
+      .map((c) => ({
+        value: c.id as EntityId,
+        label: c.short,
+        tone: "moss" as const,
+      })),
+  ];
+}
 
 const STATUS_OPTIONS: SelectOption<ProjectStatus>[] = PROJECT_STATUSES.map((s) => ({
   value: s,
@@ -70,10 +78,11 @@ type CloseDisposition = "keep" | "detach" | "done";
 
 export function Projectos() {
   const { ambito } = useParams();
-  if (ambito && !isProjectsNavSegment(ambito)) {
+  const { state: financeState } = useStore();
+  if (ambito && !isProjectsNavSegment(ambito, financeState)) {
     return <ProjectoDetalhe id={ambito} />;
   }
-  const filterEntity = entityFromProjectsPath(ambito) ?? "all";
+  const filterEntity = entityFromProjectsPath(ambito, financeState) ?? "all";
   return <ProjectosLista filterEntity={filterEntity} />;
 }
 
@@ -81,6 +90,8 @@ function ProjectosLista({ filterEntity }: { filterEntity: EntityId | "all" }) {
   const { projects, add } = useProjects();
   const { tasks } = useTasks();
   const { state: xpState } = useExperiencia();
+  const { state: financeState } = useStore();
+  const entityOptions = useMemo(() => entityOptionsFor(financeState), [financeState]);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
   const [due, setDue] = useState("");
@@ -120,7 +131,7 @@ function ProjectosLista({ filterEntity }: { filterEntity: EntityId | "all" }) {
       ? "Projectos"
       : filterEntity === "pessoal"
         ? "Projectos · Minhas"
-        : `Projectos · ${ENTITY[filterEntity].short}`;
+        : `Projectos · ${ENTITY[filterEntity]?.short ?? filterEntity}`;
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -185,7 +196,7 @@ function ProjectosLista({ filterEntity }: { filterEntity: EntityId | "all" }) {
                 className="border border-ink/15 bg-transparent px-2 py-1 text-ink"
               />
             </label>
-            <Select value={entityId} onChange={setEntityId} options={ENTITY_OPTIONS} aria-label="Âmbito" />
+            <Select value={entityId} onChange={setEntityId} options={entityOptions} aria-label="Âmbito" />
             {skillOptions.length > 1 ? (
               <Select
                 value={skillId}
@@ -301,6 +312,8 @@ function ProjectoDetalhe({ id }: { id: string }) {
   const { projects, update, remove } = useProjects();
   const { tasks, add, update: updateTask, setStatus, setQuadrant, toggleFocusToday } = useTasks();
   const { state: xpState } = useExperiencia();
+  const { state: financeState } = useStore();
+  const entityOptions = useMemo(() => entityOptionsFor(financeState), [financeState]);
   const confirm = useConfirm();
   const navigate = useNavigate();
   const project = projects.find((p) => p.id === id);
@@ -561,7 +574,7 @@ function ProjectoDetalhe({ id }: { id: string }) {
           <Select
             value={project.entityId}
             onChange={(entityId) => update(project.id, { entityId })}
-            options={ENTITY_OPTIONS}
+            options={entityOptions}
             aria-label="Âmbito"
           />
         </label>

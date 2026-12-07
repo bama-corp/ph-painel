@@ -98,7 +98,14 @@ export function Tarefas() {
   const [searchParams, setSearchParams] = useSearchParams();
   const projectFilter = searchParams.get("project")?.trim() || "";
   const entityId = entityFromTasksPath(ambito);
-  const meta = ENTITY[entityId];
+  const meta = ENTITY[entityId] ?? {
+    id: entityId,
+    short: entityId,
+    full: entityId,
+    path: `/e/${entityId}`,
+    tone: "ink" as const,
+    rail: "rgb(var(--ink))",
+  };
   const { tasks, add, setStatus, setQuadrant, toggleFocusToday, update, remove } = useTasks();
   const { projects } = useProjects();
   const { state: xpState } = useExperiencia();

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { ENTITY } from "../domain/labels";
+import { entityMeta } from "../domain/labels";
 import {
   blockFromTime,
   isoWeekday,
@@ -25,20 +25,28 @@ import {
   type TaskArea,
   type TaskDayBlock,
 } from "../domain/tasks";
-import type { EntityId } from "../domain/types";
-import { COMPANIES } from "../domain/types";
+import { activeCompanies } from "../domain/companies";
+import { useStore } from "../domain/store";
+import type { AppState, EntityId } from "../domain/types";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { Mark, PageHeader, Sep } from "../ui/Page";
 import { Select, type SelectOption } from "../ui/Select";
 
-const ENTITY_OPTIONS: SelectOption<EntityId>[] = [
-  { value: "pessoal", label: "Minhas", tone: "pine" },
-  ...COMPANIES.map((id) => ({
-    value: id,
-    label: ENTITY[id].short,
-    tone: "moss" as const,
-  })),
-];
+function entityOptionsFor(
+  state: Pick<AppState, "companies" | "hiddenCompanyIds">,
+): SelectOption<EntityId>[] {
+  const hidden = new Set(state.hiddenCompanyIds ?? []);
+  return [
+    { value: "pessoal", label: "Minhas", tone: "pine" },
+    ...activeCompanies(state)
+      .filter((c) => !hidden.has(c.id))
+      .map((c) => ({
+        value: c.id as EntityId,
+        label: c.short,
+        tone: "moss" as const,
+      })),
+  ];
+}
 
 const TIMEBOX_OPTIONS: SelectOption<string>[] = TIMEBOX_PRESETS.map((m) => ({
   value: String(m),
@@ -85,6 +93,8 @@ function clockLabel(now: Date) {
 
 export function TarefasRotina() {
   const { routines, addMany, place, update, remove, spawnToday, syncStatus } = useRoutines();
+  const { state: financeState } = useStore();
+  const entityOptions = useMemo(() => entityOptionsFor(financeState), [financeState]);
   const confirm = useConfirm();
   const now = useClock();
   const todayWd = isoWeekday(now);
@@ -335,7 +345,7 @@ export function TarefasRotina() {
                 <p className="mt-0.5 pl-4 text-[0.65rem] text-ink/40">
                   {!r.active ? "Pausada · " : ""}
                   {r.area ? `${TASK_AREA_LABEL[r.area]} · ` : ""}
-                  {ENTITY[r.entityId]?.short ?? r.entityId}
+                  {entityMeta(financeState, r.entityId).short}
                   {r.dayBlock ? ` · ${DAY_BLOCK_LABEL[r.dayBlock]}` : ""}
                   {r.timeboxMin > 0 ? ` · ${r.timeboxMin}m` : ""}
                   {r.focusToday ? " · Hoje" : ""}
@@ -722,7 +732,7 @@ export function TarefasRotina() {
               <Select
                 value={entityId}
                 onChange={setEntityId}
-                options={ENTITY_OPTIONS}
+                options={entityOptions}
                 aria-label="Âmbito"
               />
               <Select

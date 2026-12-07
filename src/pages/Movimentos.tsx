@@ -1,17 +1,14 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { KIND_LABEL, liquidityByEntity, liquidityOf } from "../domain/engine";
-import { ENTITY, entityShort } from "../domain/labels";
+import { activeCompanyIds } from "../domain/companies";
+import { entityMeta, entityShort } from "../domain/labels";
 import { formatDatePt } from "../domain/money";
 import { useStore } from "../domain/store";
 import type { AppState, Endpoint, EntityId, Movement, MovementKind } from "../domain/types";
-import { COMPANIES } from "../domain/types";
 import { Money } from "../ui/Money";
 import { MoveForm } from "../ui/MoveForm";
 import { Mark, PageHeader, Sep } from "../ui/Page";
-
-/** Ordem: eu primeiro, depois cada empresa. */
-const SECTIONS: EntityId[] = ["pessoal", ...COMPANIES];
 
 /** Linhas iniciais — evita scroll infinito. */
 const PAGE_SIZE = 15;
@@ -32,8 +29,9 @@ const OUT_KINDS = new Set<MovementKind>([
   "pagamento_party",
 ]);
 
-function sectionTitle(id: EntityId) {
-  return id === "pessoal" ? "Eu" : ENTITY[id].short;
+function sectionTitle(id: EntityId, state?: AppState) {
+  if (id === "pessoal") return "Eu";
+  return entityShort(id, state);
 }
 
 function endpointLabel(state: AppState, ep: Endpoint): string {
@@ -126,17 +124,22 @@ export function Movimentos() {
   const [err, setErr] = useState("");
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
+  const sections: EntityId[] = useMemo(
+    () => ["pessoal", ...activeCompanyIds(state)],
+    [state],
+  );
+
   const accountsOfTab = useMemo(
     () => state.accounts.filter((a) => a.entityId === tab),
     [state.accounts, tab],
   );
 
   const counts = useMemo(() => {
-    const c = {} as Record<EntityId, number>;
-    for (const id of SECTIONS) c[id] = 0;
+    const c: Record<string, number> = {};
+    for (const id of sections) c[id] = 0;
     for (const m of state.movements) c[m.entityId] = (c[m.entityId] ?? 0) + 1;
     return c;
-  }, [state.movements]);
+  }, [state.movements, sections]);
 
   const accountCounts = useMemo(() => {
     const ofEntity = state.movements.filter((m) => m.entityId === tab);
@@ -160,7 +163,7 @@ export function Movimentos() {
 
   const shown = rows.slice(0, visible);
   const hasMore = rows.length > visible;
-  const meta = ENTITY[tab];
+  const meta = entityMeta(state, tab);
   const accountScope = accountId || undefined;
   const accountLabel =
     accountsOfTab.find((a) => a.id === accountId)?.name ?? (accountId ? accountId : "Todas");
@@ -207,7 +210,7 @@ export function Movimentos() {
       <Sep />
 
       <div className="page-tabs" role="tablist" aria-label="Entidade">
-        {SECTIONS.map((id) => {
+        {sections.map((id) => {
           const on = tab === id;
           const n = counts[id] ?? 0;
           return (
@@ -223,7 +226,7 @@ export function Movimentos() {
                   : "border-b-2 border-transparent text-ink/40 hover:text-ink/70"
               }`}
             >
-              {sectionTitle(id)}
+              {sectionTitle(id, state)}
               {n > 0 ? <span className="ml-1.5 num text-ink/35">{n}</span> : null}
             </button>
           );
@@ -302,7 +305,7 @@ export function Movimentos() {
           <p className="flex items-center gap-2.5 py-6 text-sm text-ink/45">
             <Mark tone="soft" />
             Sem movimentos
-            {accountId ? ` em ${accountLabel}` : ` em ${sectionTitle(tab)}`}.
+            {accountId ? ` em ${accountLabel}` : ` em ${sectionTitle(tab, state)}`}.
           </p>
         ) : (
           <>

@@ -102,6 +102,7 @@ function ProtectedApp() {
                   <Route path="/plural" element={<Rove />} />
                   <Route path="/picasso" element={<Empresa entity="picasso" />} />
                   <Route path="/ph" element={<Empresa entity="ph" />} />
+                  <Route path="/e/:companyId" element={<Empresa />} />
                   <Route path="/cw" element={<Navigate to="/pds" replace />} />
                   <Route path="/rove" element={<Navigate to="/plural" replace />} />
                   <Route path="/analytics" element={<Analytics />} />

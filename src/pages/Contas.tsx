@@ -29,12 +29,13 @@ export function Contas() {
     state,
     ready,
     setParty,
-    setAccountOpening,
+    reconcileAccountBalance,
     payParty,
     collectParty,
     addParty,
     removeParty,
   } = useStore();
+  const [extractErr, setExtractErr] = useState<Record<string, string>>({});
 
   // Uma vez: arquiva dívidas / a receber / custódias já a 0 que ficaram na lista.
   const cleanedSettled = useRef(false);
@@ -120,26 +121,52 @@ export function Contas() {
                     <Money n={own} tone={own > 0 ? "plain" : "mute"} />
                   </span>
                 </div>
-                <label className="mt-2 flex max-w-xs items-baseline gap-2 sm:mt-1.5">
+                <label className="mt-2 flex max-w-xs flex-col gap-1 sm:mt-1.5">
                   <span className="shrink-0 text-[0.65rem] font-medium uppercase tracking-[0.14em] text-ink/30">
-                    opening
+                    Saldo no extracto (Kz)
                   </span>
                   <input
-                    key={`${a.id}-open-${a.opening}`}
+                    key={`${a.id}-extract-${total}`}
                     className="field num m-0 min-w-0 flex-1 py-1 text-right text-sm disabled:cursor-not-allowed disabled:opacity-40"
-                    defaultValue={a.opening}
+                    defaultValue={total}
                     disabled={openingLocked}
                     title={
                       openingLocked
-                        ? "Opening bloqueado: o teu valor nesta conta é menor que a custódia."
-                        : undefined
+                        ? "Bloqueado: o teu valor nesta conta é menor que a custódia."
+                        : "Com movimentos, cria um ajuste auditado. Sem movimentos, define o opening."
                     }
                     onBlur={(e) => {
                       if (openingLocked) return;
-                      setAccountOpening(a.id, parseKzInput(e.target.value) ?? 0);
+                      const target = parseKzInput(e.target.value);
+                      if (target == null) {
+                        setExtractErr((prev) => ({
+                          ...prev,
+                          [a.id]: "Valor inválido.",
+                        }));
+                        return;
+                      }
+                      const r = reconcileAccountBalance(a.id, target);
+                      if (!r.ok) {
+                        setExtractErr((prev) => ({
+                          ...prev,
+                          [a.id]: r.reason,
+                        }));
+                        return;
+                      }
+                      setExtractErr((prev) => {
+                        const next = { ...prev };
+                        delete next[a.id];
+                        return next;
+                      });
                     }}
                   />
+                  <span className="text-[0.65rem] leading-snug text-ink/35">
+                    Escreve o que o banco mostra agora — o painel calcula o delta.
+                  </span>
                 </label>
+                {extractErr[a.id] ? (
+                  <p className="mt-1 text-[0.7rem] text-rust">{extractErr[a.id]}</p>
+                ) : null}
                 {over ? (
                   <p className="mt-1 text-[0.7rem] text-rust">
                     Custódia atribuída a esta conta &gt; saldo — diz onde está cada um em baixo.
@@ -506,6 +533,27 @@ function PartyRow({
               onClick={runPay}
             >
               {actionLabel}
+            </button>
+            <button
+              type="button"
+              className="btn-ghost !min-h-11 flex-1 sm:!min-h-0 sm:flex-none sm:py-1 sm:text-sm"
+              onClick={() => {
+                setPayRaw(String(Math.round(value)));
+                setErr("");
+                if (party.ownership === "custody" && !party.heldInAccountId) {
+                  setErr("Indica em que conta está este dinheiro.");
+                  return;
+                }
+                const r = onAction(value);
+                if (!r.ok) {
+                  setErr(r.reason ?? "Falhou.");
+                  return;
+                }
+                setPayRaw("");
+                setErr("");
+              }}
+            >
+              {actionLabel} saldo
             </button>
             <button
               type="button"

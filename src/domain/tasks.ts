@@ -1,4 +1,6 @@
-import type { EntityId } from "./types";
+import { activeCompanies } from "./companies";
+import { entityMeta } from "./labels";
+import type { AppState, EntityId } from "./types";
 import { COMPANIES } from "./types";
 import { ENTITY } from "./labels";
 
@@ -225,21 +227,53 @@ export const TASK_NAV: { entityId: EntityId; to: string; label: string }[] = [
   })),
 ];
 
+type CompanyState = Pick<AppState, "companies" | "hiddenCompanyIds">;
+
+function companyUrlSegment(path: string, id: string): string {
+  if (path.startsWith("/e/")) return id;
+  return path.replace(/^\//, "") || id;
+}
+
+/** Nav de âmbitos com empresas activas e visíveis. */
+export function taskNavFor(state: CompanyState) {
+  const hidden = new Set(state.hiddenCompanyIds ?? []);
+  return [
+    { entityId: "pessoal" as EntityId, to: "/tarefas", label: "Minhas" },
+    ...activeCompanies(state)
+      .filter((c) => !hidden.has(c.id))
+      .map((c) => ({
+        entityId: c.id as EntityId,
+        to: `/tarefas/${companyUrlSegment(c.path, c.id)}`,
+        label: c.short,
+      })),
+  ];
+}
+
 export const TASK_SYSTEM_NAV = { to: "/tarefas/sistema", label: "Sistema" } as const;
 export const TASK_CALENDAR_NAV = { to: "/tarefas/calendario", label: "Calendário" } as const;
 export const TASK_ALERTS_NAV = { to: "/tarefas/alertas", label: "Alertas" } as const;
 export const TASK_ROUTINE_NAV = { to: "/tarefas/rotina", label: "Rotina" } as const;
 
 /** path segment → entityId (minhas = pessoal) */
-export function entityFromTasksPath(segment: string | undefined): EntityId {
+export function entityFromTasksPath(
+  segment: string | undefined,
+  state?: Pick<AppState, "companies">,
+): EntityId {
   if (!segment || segment === "minhas") return "pessoal";
-  const hit = COMPANIES.find((id) => ENTITY[id].path === `/${segment}`);
+  if (state) {
+    const hit = activeCompanies(state).find(
+      (c) => c.id === segment || c.path === `/${segment}` || c.path === `/e/${segment}`,
+    );
+    if (hit) return hit.id;
+  }
+  const hit = COMPANIES.find((id) => ENTITY[id]?.path === `/${segment}`);
   return hit ?? "pessoal";
 }
 
-export function tasksPathFor(entityId: EntityId): string {
+export function tasksPathFor(entityId: EntityId, state?: Pick<AppState, "companies">): string {
   if (entityId === "pessoal") return "/tarefas";
-  return `/tarefas${ENTITY[entityId].path}`;
+  const meta = entityMeta(state, entityId);
+  return `/tarefas/${companyUrlSegment(meta.path, entityId)}`;
 }
 
 function uid() {

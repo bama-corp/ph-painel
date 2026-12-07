@@ -84,7 +84,7 @@ function resolveCompany(text: string, kind: MetricKind): CompanyId {
 }
 
 function short(entity: CompanyId) {
-  return ENTITY[entity].short;
+  return ENTITY[entity]?.short ?? entity;
 }
 
 function fmt(n: number) {

@@ -11,7 +11,7 @@ import {
   recurringOf,
   recurringPlanned,
 } from "../domain/engine";
-import { ENTITY, type EntityTone } from "../domain/labels";
+import { entityMeta, type EntityTone } from "../domain/labels";
 import { formatDatePt, kz, monthLabel } from "../domain/money";
 import { useStore } from "../domain/store";
 import type { CostNature, EntityId, RoveProduct } from "../domain/types";
@@ -42,7 +42,7 @@ export function CompanyOutlook({
   extra?: ReactNode;
 }) {
   const { state } = useStore();
-  const meta = ENTITY[entity];
+  const meta = entityMeta(state, entity);
   const o = companyMonthOutlook(state, entity);
   const tone = meta.tone;
   const caixa = liquidityByEntity(state, entity);
@@ -83,7 +83,7 @@ export function CompanyOutlook({
 /** Contas da empresa + parties a receber/pagar. */
 export function CompanyAccounts({ entity }: { entity: Exclude<EntityId, "pessoal"> }) {
   const { state } = useStore();
-  const meta = ENTITY[entity];
+  const meta = entityMeta(state, entity);
   const contas = state.accounts.filter((a) => a.entityId === entity);
   const parties = state.parties.filter((p) => p.entityId === entity);
   const receber = partiesSum(state, entity, "receber");
@@ -155,7 +155,7 @@ export function CompanyRecurring({
   showProduct?: boolean;
 }) {
   const { state, addRecurring, setRecurring, removeRecurring } = useStore();
-  const meta = ENTITY[entity];
+  const meta = entityMeta(state, entity);
   const rows = (state.recurring ?? []).filter((r) => r.entityId === entity);
   const planned = recurringPlanned(state, entity);
   const activeCount = recurringOf(state, entity).length;
@@ -319,7 +319,7 @@ export function CompanyRecentMoves({
   limit?: number;
 }) {
   const { state, removeMovement } = useStore();
-  const meta = ENTITY[entity];
+  const meta = entityMeta(state, entity);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [err, setErr] = useState("");
   const rows = [...state.movements]

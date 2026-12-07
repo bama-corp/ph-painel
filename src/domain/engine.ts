@@ -1348,6 +1348,30 @@ export function postLiquidityAdjustment(
   return { ok: true, state: { ...state, movements: [m, ...state.movements] } };
 }
 
+/**
+ * Utilizador escreve o saldo do extracto.
+ * Sem movimentos no ledger → define opening.
+ * Com movimentos → ajuste auditado (opening intacto).
+ */
+export function reconcileAccountBalance(
+  state: AppState,
+  accountId: string,
+  targetBalance: number,
+  opts?: { at?: string; note?: string; id?: string },
+): OpeningEditResult {
+  if (!state.accounts.some((a) => a.id === accountId)) {
+    return { ok: false, reason: "Conta inexistente.", state };
+  }
+  const target = roundKz(targetBalance);
+  if (accountHasLedgerMovements(state, accountId)) {
+    return postLiquidityAdjustment(state, accountId, target, {
+      ...opts,
+      note: opts?.note ?? `Extracto: saldo vivo → ${target}`,
+    });
+  }
+  return applyAccountOpening(state, accountId, target);
+}
+
 function caixaAccountId(state: AppState, entity: EntityId, preferredId: string): string | null {
   if (state.accounts.some((a) => a.id === preferredId)) return preferredId;
   const named = state.accounts.find((a) => a.entityId === entity && /caixa/i.test(a.name));

@@ -10,9 +10,11 @@ import {
   applyPartyPayment,
   applyPartyCollection,
   partyOf,
+  reconcileAccountBalance as applyReconcileAccountBalance,
   syncDeclaredSalary,
   type AllocateResult,
   type MovementResult,
+  type OpeningEditResult,
 } from "./engine";
 import { downloadStateJson, exportStateJson, importStateJson, loadState, STORAGE_KEY } from "./persist";
 import { fetchRemoteState, pushRemoteState } from "./remote";
@@ -28,12 +30,21 @@ import {
   applySplitMethodRules,
   detectBudgetMethodId,
 } from "./definicaoRules";
+import {
+  applyAddCompany,
+  applyArchiveCompany,
+  applyRestoreCompany,
+  applyUpdateCompany,
+  type AddCompanyInput,
+} from "./companies";
 import type {
   AppState,
   BudgetBucket,
   BudgetLine,
   BudgetRules,
+  CompanyId,
   CostNature,
+  EntityId,
   IncomeSource,
   Movement,
   NotebookEntry,
@@ -110,6 +121,8 @@ type Store = {
   addParty: (p: Omit<Party, "id">) => { ok: true; id: string } | { ok: false; reason: string };
   removeParty: (id: string) => { ok: true } | { ok: false; reason: string };
   setAccountOpening: (id: string, opening: number) => void;
+  /** Escreve o saldo do extracto: opening se sem ledger, senão ajuste auditado. */
+  reconcileAccountBalance: (id: string, target: number) => OpeningEditResult;
   setClient: (id: string, patch: Partial<RoveClient>) => void;
   addClient: (c: Omit<RoveClient, "id">) => void;
   allocate: (parts: { envelopeId: string; amount: number }[]) => AllocateResult;
@@ -130,6 +143,23 @@ type Store = {
   removeNote: (id: string) => void;
   reset: () => void;
   setMonth: (month: string) => void;
+  /** Oculta/mostra empresa nas tabs e menus (não apaga dados). */
+  setCompanyHidden: (id: CompanyId, hidden: boolean) => void;
+  addCompany: (
+    input: AddCompanyInput,
+  ) => { ok: true; id: string } | { ok: false; reason: string };
+  updateCompany: (
+    id: CompanyId,
+    patch: { short?: string; full?: string; lede?: string },
+  ) => { ok: true } | { ok: false; reason: string };
+  archiveCompany: (
+    id: CompanyId,
+    opts?: { transferTo?: EntityId },
+  ) => { ok: true } | { ok: false; reason: string };
+  restoreCompany: (
+    id: CompanyId,
+    opts?: { amount?: number; transferFrom?: EntityId },
+  ) => { ok: true } | { ok: false; reason: string };
   exportJson: () => string;
   downloadJson: () => void;
   importJson: (raw: string) => { ok: true } | { ok: false; reason: string };
@@ -309,7 +339,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   async function pushNow() {
     setSyncStatus("saving");
-    const r = await pushRemoteState(state);
+    const r = await pushRemoteState(stateRef.current);
     if (r.ok) {
       setSyncStatus("synced");
       setSyncError(null);
@@ -451,6 +481,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const r = applyAccountOpening(s, id, opening);
         return r.ok ? r.state : s;
       }),
+    reconcileAccountBalance: (id, target) => {
+      const result = applyReconcileAccountBalance(stateRef.current, id, target);
+      if (result.ok) commitState(result.state);
+      return result;
+    },
     setClient: (id, patch) =>
       setState((s) => ({
         ...s,
@@ -673,6 +708,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setState(next);
     },
     setMonth: (month) => setState((s) => ({ ...s, month })),
+    setCompanyHidden: (id, hidden) => {
+      const s = stateRef.current;
+      if (!(s.companies ?? []).some((c) => c.id === id)) return;
+      const cur = new Set(s.hiddenCompanyIds ?? []);
+      if (hidden) cur.add(id);
+      else cur.delete(id);
+      skipPush.current = false;
+      commitState({ ...s, hiddenCompanyIds: [...cur] });
+    },
+    addCompany: (input) => {
+      const r = applyAddCompany(stateRef.current, input);
+      if (!r.ok) return { ok: false as const, reason: r.reason };
+      skipPush.current = false;
+      commitState(r.state);
+      return { ok: true as const, id: r.id };
+    },
+    updateCompany: (id, patch) => {
+      const r = applyUpdateCompany(stateRef.current, id, patch);
+      if (!r.ok) return { ok: false as const, reason: r.reason };
+      skipPush.current = false;
+      commitState(r.state);
+      return { ok: true as const };
+    },
+    archiveCompany: (id, opts) => {
+      const r = applyArchiveCompany(stateRef.current, id, opts);
+      if (!r.ok) return { ok: false as const, reason: r.reason };
+      skipPush.current = false;
+      commitState(r.state);
+      return { ok: true as const };
+    },
+    restoreCompany: (id, opts) => {
+      const r = applyRestoreCompany(stateRef.current, id, opts);
+      if (!r.ok) return { ok: false as const, reason: r.reason };
+      skipPush.current = false;
+      commitState(r.state);
+      return { ok: true as const };
+    },
     exportJson: () => exportStateJson(state),
     downloadJson: () => downloadStateJson(state),
     importJson: (raw) => {

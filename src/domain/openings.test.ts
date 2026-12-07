@@ -6,6 +6,7 @@ import {
   liquidityOf,
   partyOf,
   postLiquidityAdjustment,
+  reconcileAccountBalance,
 } from "./engine";
 import { seedState } from "./seed";
 import type { Movement } from "./types";
@@ -73,6 +74,29 @@ describe("Passo 2 — openings e ajustes", () => {
     expect(liquidityOf(r.state, "bai")).toBe(opening + 1000);
     expect(r.state.movements[0]?.kind).toBe("ajuste");
     expect(r.state.movements[0]?.note).toContain("Correcção");
+  });
+
+  it("reconcile sem movimentos define opening = extracto", () => {
+    const s = seedState();
+    const r = reconcileAccountBalance(s, "bai", 123_456);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.state.accounts.find((a) => a.id === "bai")?.opening).toBe(123_456);
+    expect(liquidityOf(r.state, "bai")).toBe(123_456);
+    expect(r.state.movements.some((m) => m.kind === "ajuste")).toBe(false);
+  });
+
+  it("reconcile com movimentos cria ajuste e Total = extracto", () => {
+    const s = { ...seedState(), movements: [receitaBai, ...seedState().movements] };
+    const opening = s.accounts.find((a) => a.id === "bai")!.opening;
+    const target = opening + 500; // extracto desejado (não o opening)
+    const r = reconcileAccountBalance(s, "bai", target, { id: "ajuste-extract" });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.state.accounts.find((a) => a.id === "bai")?.opening).toBe(opening);
+    expect(liquidityOf(r.state, "bai")).toBe(target);
+    expect(r.state.movements[0]?.kind).toBe("ajuste");
+    expect(r.state.movements[0]?.id).toBe("ajuste-extract");
   });
 
   it("party opening bloqueado após movimento na party", () => {

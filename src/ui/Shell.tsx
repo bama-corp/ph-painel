@@ -1,9 +1,17 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../domain/authStore";
-import { NAV_LINKS } from "../domain/labels";
-import { monthLabel } from "../domain/money";
+import {
+  activeCompanies,
+  archiveTransferDestinations,
+  archivedCompanies,
+  restoreTransferSources,
+} from "../domain/companies";
+import { liquidityByEntity } from "../domain/engine";
+import { navLinksFor, redirectIfHiddenCompany, visibleCompanies } from "../domain/labels";
+import { monthLabel, parseKzInput } from "../domain/money";
 import { useStore } from "../domain/store";
+import type { CompanyId, EntityId } from "../domain/types";
 import { AssistenteFab } from "../pages/Assistente";
 import { useConfirm } from "./ConfirmDialog";
 
@@ -34,6 +42,630 @@ function SyncBadge() {
   );
 }
 
+function CompaniesManagePanel({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const {
+    state,
+    setCompanyHidden,
+    addCompany,
+    updateCompany,
+    archiveCompany,
+    restoreCompany,
+    pushNow,
+  } = useStore();
+  const confirm = useConfirm();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [editingId, setEditingId] = useState<CompanyId | null>(null);
+  const [editShort, setEditShort] = useState("");
+  const [editFull, setEditFull] = useState("");
+  const [newShort, setNewShort] = useState("");
+  const [newFull, setNewFull] = useState("");
+  const [formErr, setFormErr] = useState("");
+  const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createProgress, setCreateProgress] = useState(0);
+  const [createOk, setCreateOk] = useState<string | null>(null);
+  const [archiveId, setArchiveId] = useState<CompanyId | null>(null);
+  const [archiveDest, setArchiveDest] = useState<EntityId>("");
+  const [restoreId, setRestoreId] = useState<CompanyId | null>(null);
+  const [restoreAmount, setRestoreAmount] = useState("");
+  const [restoreFrom, setRestoreFrom] = useState<EntityId>("");
+
+  const active = activeCompanies(state);
+  const archived = archivedCompanies(state);
+  const archiveLive = archiveId ? liquidityByEntity(state, archiveId) : 0;
+  const archiveDestinations = archiveId
+    ? archiveTransferDestinations(state, archiveId)
+    : [];
+  const restoreCompanyRec = restoreId
+    ? archived.find((c) => c.id === restoreId) ?? null
+    : null;
+  const restoreSources = restoreId ? restoreTransferSources(state, restoreId) : [];
+
+  useEffect(() => {
+    if (!open) return;
+    function onDoc(e: PointerEvent) {
+      if (creating) return;
+      if (!panelRef.current?.contains(e.target as Node)) onClose();
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && !creating) onClose();
+    }
+    // Depois do pointer que abriu o painel — senão fecha logo ao clicar em Gerir
+    const t = window.setTimeout(() => {
+      document.addEventListener("pointerdown", onDoc);
+    }, 0);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(t);
+      document.removeEventListener("pointerdown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, onClose, creating]);
+
+  useEffect(() => {
+    if (!open) {
+      setEditingId(null);
+      setShowCreate(false);
+      setFormErr("");
+      setCreating(false);
+      setCreateProgress(0);
+      setCreateOk(null);
+      setArchiveId(null);
+      setArchiveDest("");
+      setRestoreId(null);
+      setRestoreAmount("");
+      setRestoreFrom("");
+    }
+  }, [open]);
+
+  if (!open) return null;
+
+  function startEdit(id: CompanyId, short: string, full: string) {
+    setEditingId(id);
+    setEditShort(short);
+    setEditFull(full);
+    setFormErr("");
+    setShowCreate(false);
+    setCreateOk(null);
+  }
+
+  function saveEdit() {
+    if (!editingId) return;
+    const r = updateCompany(editingId, { short: editShort, full: editFull });
+    if (!r.ok) {
+      setFormErr(r.reason);
+      return;
+    }
+    setEditingId(null);
+    setFormErr("");
+  }
+
+  async function onCreate(e: FormEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (creating) return;
+    const short = newShort.trim();
+    if (!short) {
+      setFormErr("Indica o nome curto da empresa.");
+      return;
+    }
+    setCreating(true);
+    setFormErr("");
+    setCreateOk(null);
+    setCreateProgress(20);
+    try {
+      const r = addCompany({ short, full: newFull.trim() || undefined });
+      if (!r.ok) {
+        setFormErr(r.reason);
+        return;
+      }
+      setCreateProgress(55);
+      // Timeout — não bloquear a UI se o Neon estiver lento
+      await Promise.race([
+        pushNow(),
+        new Promise<void>((resolve) => setTimeout(resolve, 8000)),
+      ]);
+      setCreateProgress(100);
+      setCreateOk(short);
+      setNewShort("");
+      setNewFull("");
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      setShowCreate(false);
+      setCreateOk(null);
+    } catch (err) {
+      setFormErr(err instanceof Error ? err.message : "Falha ao gravar a empresa.");
+    } finally {
+      setCreating(false);
+      setCreateProgress(0);
+    }
+  }
+
+  function beginArchive(id: CompanyId) {
+    setFormErr("");
+    setShowCreate(false);
+    setEditingId(null);
+    setRestoreId(null);
+    const live = liquidityByEntity(state, id);
+    const dests = archiveTransferDestinations(state, id);
+    setArchiveId(id);
+    setArchiveDest(live > 0.001 ? (dests[0]?.id ?? "") : "");
+  }
+
+  function beginRestore(id: CompanyId) {
+    setFormErr("");
+    setShowCreate(false);
+    setEditingId(null);
+    setArchiveId(null);
+    const company = archived.find((c) => c.id === id);
+    const suggested = company?.archivedSaldo ?? 0;
+    const sources = restoreTransferSources(state, id);
+    const preferred =
+      (company?.archivedSaldoTo && sources.some((s) => s.id === company.archivedSaldoTo)
+        ? company.archivedSaldoTo
+        : sources.find((s) => s.live > 0.001)?.id) ??
+      sources[0]?.id ??
+      "";
+    setRestoreId(id);
+    setRestoreAmount(
+      suggested > 0.001
+        ? suggested.toLocaleString("pt-PT", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })
+        : "",
+    );
+    setRestoreFrom(preferred);
+  }
+
+  async function confirmRestore() {
+    if (!restoreId || !restoreCompanyRec) return;
+    const amount = parseKzInput(restoreAmount) ?? 0;
+    if (Number.isNaN(amount) || amount < 0) {
+      setFormErr("Indica um saldo válido (0 para reactivar sem dinheiro).");
+      return;
+    }
+    if (amount > 0.001 && !restoreFrom) {
+      setFormErr("Escolhe de onde tirar o saldo.");
+      return;
+    }
+
+    const fromLabel =
+      restoreSources.find((s) => s.id === restoreFrom)?.short ?? restoreFrom;
+    const ok = await confirm({
+      eyebrow: "Empresas",
+      title: `Reactivar ${restoreCompanyRec.short}?`,
+      body:
+        amount > 0.001
+          ? `Repõe ${amount.toLocaleString("pt-PT")} Kz a partir de «${fromLabel}» (interempresa) e volta às tabs.`
+          : "Volta às tabs sem trazer saldo. Histórico mantém-se.",
+      confirmLabel: "Reactivar",
+    });
+    if (!ok) return;
+
+    const r = restoreCompany(
+      restoreId,
+      amount > 0.001 ? { amount, transferFrom: restoreFrom } : { amount: 0 },
+    );
+    if (!r.ok) {
+      setFormErr(r.reason);
+      return;
+    }
+    setRestoreId(null);
+    setRestoreAmount("");
+    setRestoreFrom("");
+  }
+
+  async function confirmArchive() {
+    if (!archiveId) return;
+    const company = active.find((c) => c.id === archiveId);
+    const short = company?.short ?? archiveId;
+    const live = liquidityByEntity(state, archiveId);
+
+    if (live > 0.001 && !archiveDest) {
+      setFormErr("Escolhe para onde enviar o saldo.");
+      return;
+    }
+
+    const destLabel =
+      archiveDestinations.find((d) => d.id === archiveDest)?.short ?? archiveDest;
+    const ok = await confirm({
+      eyebrow: "Empresas",
+      title: `Arquivar ${short}?`,
+      body:
+        live > 0.001
+          ? `Saldo ${live.toLocaleString("pt-PT")} Kz vai para «${destLabel}» (interempresa). A empresa sai das tabs — podes reactivar depois.`
+          : "Sai das tabs e menus. Histórico fica — podes reactivar depois.",
+      confirmLabel: "Arquivar",
+    });
+    if (!ok) return;
+
+    const r = archiveCompany(
+      archiveId,
+      live > 0.001 ? { transferTo: archiveDest } : undefined,
+    );
+    if (!r.ok) {
+      setFormErr(r.reason);
+      return;
+    }
+    const pathHit =
+      pathname === `/e/${archiveId}` ||
+      company?.path === pathname ||
+      pathname === company?.path;
+    setArchiveId(null);
+    setArchiveDest("");
+    if (pathHit) navigate("/eu", { replace: true });
+  }
+
+  return (
+    <div
+      ref={panelRef}
+      className="absolute left-0 right-0 top-full z-40 mt-2 max-h-[70vh] overflow-y-auto rounded-md border border-ink/12 bg-[rgb(var(--paper))] p-3 shadow-sm sm:left-auto sm:right-0 sm:w-[22rem]"
+      role="dialog"
+      aria-label="Gerir empresas"
+    >
+      <p className="text-[0.7rem] leading-snug text-ink/45">
+        Ocultar tira das tabs. Arquivar é soft-delete — os dados ficam.
+      </p>
+
+      {archiveId ? (
+        <div className="mt-3 space-y-3 rounded-md border border-ink/10 bg-ink/[0.03] p-3">
+          <p className="font-display text-[0.95rem] tracking-tight text-ink">
+            Arquivar «{active.find((c) => c.id === archiveId)?.short ?? archiveId}»
+          </p>
+          {archiveLive > 0.001 ? (
+            <>
+              <p className="text-[0.75rem] leading-snug text-ink/55">
+                Saldo vivo:{" "}
+                <span className="tabular-nums text-ink">
+                  {archiveLive.toLocaleString("pt-PT", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}{" "}
+                  Kz
+                </span>
+                . Para onde enviar?
+              </p>
+              <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="Destino do saldo">
+                {archiveDestinations.map((d) => (
+                  <label
+                    key={d.id}
+                    className={`flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-2.5 text-sm ${
+                      archiveDest === d.id
+                        ? "border-ink bg-ink text-[rgb(var(--paper))]"
+                        : "border-ink/12 text-ink/70 hover:border-ink/30"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="archive-dest"
+                      className="sr-only"
+                      checked={archiveDest === d.id}
+                      onChange={() => setArchiveDest(d.id)}
+                    />
+                    {d.short}
+                  </label>
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="text-[0.75rem] text-ink/55">Sem saldo vivo — só arquivar.</p>
+          )}
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => void confirmArchive()}
+              className="min-h-8 rounded-full bg-rust px-3 text-[0.7rem] text-[rgb(var(--paper))]"
+            >
+              Confirmar arquivo
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setArchiveId(null);
+                setArchiveDest("");
+                setFormErr("");
+              }}
+              className="min-h-8 px-2 text-[0.7rem] text-ink/45 hover:text-ink"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <ul className="mt-3 space-y-2">
+        {active.map((c) => {
+          const hidden = (state.hiddenCompanyIds ?? []).includes(c.id);
+          const editing = editingId === c.id;
+          const archiving = archiveId === c.id;
+          return (
+            <li key={c.id} className="border-b border-ink/[0.06] pb-2 last:border-0">
+              {editing ? (
+                <div className="space-y-2">
+                  <input
+                    value={editShort}
+                    onChange={(e) => setEditShort(e.target.value)}
+                    placeholder="Nome curto"
+                    className="w-full border-b border-ink/20 bg-transparent py-1 text-sm outline-none focus:border-ink"
+                    aria-label="Nome curto"
+                  />
+                  <input
+                    value={editFull}
+                    onChange={(e) => setEditFull(e.target.value)}
+                    placeholder="Nome completo (opcional)"
+                    className="w-full border-b border-ink/15 bg-transparent py-1 text-sm outline-none focus:border-ink"
+                    aria-label="Nome completo"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={saveEdit}
+                      className="min-h-8 rounded-full bg-ink px-3 text-[0.7rem] text-[rgb(var(--paper))]"
+                    >
+                      Guardar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(null)}
+                      className="min-h-8 px-2 text-[0.7rem] text-ink/45 hover:text-ink"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-[0.95rem] tracking-tight text-ink">
+                      {c.short}
+                      {archiving ? (
+                        <span className="ml-2 font-sans text-[0.65rem] text-rust">a arquivar…</span>
+                      ) : null}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={!hidden}
+                      onClick={() => setCompanyHidden(c.id, !hidden)}
+                      className={`min-h-8 shrink-0 rounded-full px-2.5 text-[0.65rem] tracking-wide ${
+                        hidden
+                          ? "bg-ink/5 text-ink/45 hover:text-ink"
+                          : "bg-ink text-[rgb(var(--paper))]"
+                      }`}
+                    >
+                      {hidden ? "Oculta" : "Visível"}
+                    </button>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[0.68rem] text-ink/40">
+                    <button
+                      type="button"
+                      className="hover:text-ink"
+                      onClick={() => startEdit(c.id, c.short, c.full)}
+                    >
+                      Renomear
+                    </button>
+                    <button
+                      type="button"
+                      className="hover:text-rust"
+                      onClick={() => beginArchive(c.id)}
+                      disabled={archiving}
+                    >
+                      Arquivar
+                    </button>
+                  </div>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {archived.length > 0 ? (
+        <div className="mt-4 border-t border-ink/10 pt-3">
+          <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/35">Arquivadas</p>
+          {restoreId && restoreCompanyRec ? (
+            <div className="mt-2 space-y-3 rounded-md border border-ink/10 bg-ink/[0.03] p-3">
+              <p className="font-display text-[0.95rem] tracking-tight text-ink">
+                Reactivar «{restoreCompanyRec.short}»
+              </p>
+              <label className="block space-y-1">
+                <span className="text-[0.7rem] text-ink/45">
+                  Saldo a repor
+                  {restoreCompanyRec.archivedSaldo && restoreCompanyRec.archivedSaldo > 0.001
+                    ? ` (tinha ${restoreCompanyRec.archivedSaldo.toLocaleString("pt-PT", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })} Kz)`
+                    : ""}
+                </span>
+                <input
+                  value={restoreAmount}
+                  onChange={(e) => setRestoreAmount(e.target.value)}
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  className="w-full border-b border-ink/20 bg-transparent py-1 text-sm tabular-nums outline-none focus:border-ink"
+                  aria-label="Saldo a repor"
+                />
+              </label>
+              {(parseKzInput(restoreAmount) ?? 0) > 0.001 ? (
+                <div className="space-y-1.5">
+                  <p className="text-[0.7rem] text-ink/45">De onde tirar?</p>
+                  <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="Origem do saldo">
+                    {restoreSources.map((s) => (
+                      <label
+                        key={s.id}
+                        className={`flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 text-sm ${
+                          restoreFrom === s.id
+                            ? "border-ink bg-ink text-[rgb(var(--paper))]"
+                            : "border-ink/12 text-ink/70 hover:border-ink/30"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="radio"
+                            name="restore-from"
+                            className="sr-only"
+                            checked={restoreFrom === s.id}
+                            onChange={() => setRestoreFrom(s.id)}
+                          />
+                          {s.short}
+                        </span>
+                        <span className="tabular-nums text-[0.7rem] opacity-70">
+                          {s.live.toLocaleString("pt-PT", {
+                            minimumFractionDigits: 0,
+                            maximumFractionDigits: 0,
+                          })}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-[0.75rem] text-ink/55">
+                  0 Kz — reactiva sem trazer dinheiro.
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void confirmRestore()}
+                  className="min-h-8 rounded-full bg-ink px-3 text-[0.7rem] text-[rgb(var(--paper))]"
+                >
+                  Confirmar reactivação
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRestoreId(null);
+                    setRestoreAmount("");
+                    setRestoreFrom("");
+                    setFormErr("");
+                  }}
+                  className="min-h-8 px-2 text-[0.7rem] text-ink/45 hover:text-ink"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          ) : null}
+          <ul className="mt-2 space-y-2">
+            {archived.map((c) => (
+              <li key={c.id} className="flex items-center justify-between gap-2">
+                <span className="text-sm text-ink/50">
+                  {c.short}
+                  {c.archivedSaldo && c.archivedSaldo > 0.001 ? (
+                    <span className="ml-1.5 tabular-nums text-[0.65rem] text-ink/35">
+                      · tinha{" "}
+                      {c.archivedSaldo.toLocaleString("pt-PT", {
+                        minimumFractionDigits: 0,
+                        maximumFractionDigits: 0,
+                      })}{" "}
+                      Kz
+                    </span>
+                  ) : null}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => beginRestore(c.id)}
+                  disabled={restoreId === c.id}
+                  className="min-h-8 text-[0.68rem] text-ink/45 hover:text-ink disabled:opacity-40"
+                >
+                  Reactivar
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <div className="mt-4 border-t border-ink/10 pt-3">
+        {showCreate ? (
+          <form onSubmit={(e) => void onCreate(e)} className="space-y-2" onClick={(e) => e.stopPropagation()}>
+            <input
+              value={newShort}
+              onChange={(e) => setNewShort(e.target.value)}
+              placeholder="Nome curto (ex. Nova Lda)"
+              required
+              disabled={creating}
+              className="w-full border-b border-ink/20 bg-transparent py-1 text-sm outline-none focus:border-ink disabled:opacity-50"
+            />
+            <input
+              value={newFull}
+              onChange={(e) => setNewFull(e.target.value)}
+              placeholder="Nome completo (opcional)"
+              disabled={creating}
+              className="w-full border-b border-ink/15 bg-transparent py-1 text-sm outline-none focus:border-ink disabled:opacity-50"
+            />
+            {creating || createProgress > 0 ? (
+              <div className="space-y-1.5 pt-1" aria-live="polite">
+                <div className="h-1.5 overflow-hidden rounded-full bg-ink/10">
+                  <div
+                    className="h-full rounded-full bg-ink transition-[width] duration-200 ease-out"
+                    style={{ width: `${Math.max(createProgress, creating ? 8 : 0)}%` }}
+                  />
+                </div>
+                <p className="text-[0.68rem] text-ink/45">
+                  {createProgress >= 100
+                    ? createOk
+                      ? `«${createOk}» criada.`
+                      : "Feito."
+                    : createProgress >= 65
+                      ? "A gravar na base…"
+                      : "A criar empresa…"}
+                </p>
+              </div>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={creating}
+                className="min-h-8 rounded-full bg-ink px-3 text-[0.7rem] text-[rgb(var(--paper))] disabled:opacity-50"
+              >
+                {creating ? "A criar…" : "Criar"}
+              </button>
+              <button
+                type="button"
+                disabled={creating}
+                onClick={() => {
+                  setShowCreate(false);
+                  setFormErr("");
+                  setCreateOk(null);
+                }}
+                className="min-h-8 px-2 text-[0.7rem] text-ink/45 hover:text-ink disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setShowCreate(true);
+              setEditingId(null);
+              setFormErr("");
+              setCreateOk(null);
+            }}
+            className="text-[0.75rem] text-ink/50 hover:text-ink"
+          >
+            + Empresa
+          </button>
+        )}
+      </div>
+
+      {formErr ? <p className="mt-2 text-[0.7rem] text-rust">{formErr}</p> : null}
+    </div>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const { state, setMonth, reset } = useStore();
@@ -42,6 +674,14 @@ export function Shell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const onEu = pathname === "/eu";
   const navRef = useRef<HTMLElement>(null);
+  const [manageOpen, setManageOpen] = useState(false);
+  const links = navLinksFor(state);
+  const visibleCount = visibleCompanies(state).length;
+
+  useEffect(() => {
+    const dest = redirectIfHiddenCompany(pathname, state);
+    if (dest) navigate(dest, { replace: true });
+  }, [pathname, state, navigate]);
 
   useEffect(() => {
     const active = navRef.current?.querySelector(".nav-link-active, .app-seg-active");
@@ -54,9 +694,16 @@ export function Shell({ children }: { children: ReactNode }) {
   }
 
   const mobileTitle =
-    NAV_LINKS.find((l) =>
+    links.find((l) =>
       l.to === "/eu" ? pathname === "/eu" || pathname === "/eu/" : pathname.startsWith(l.to),
     )?.label ?? "Finanças";
+
+  const lede =
+    onEu
+      ? visibleCount === 0
+        ? "Pessoal. Empresas ocultas — usa Gerir para as mostrar."
+        : `Pessoal + ${visibleCount} empresa${visibleCount === 1 ? "" : "s"}. Um painel.`
+      : `${1 + visibleCount} caixa${1 + visibleCount === 1 ? "" : "s"} · ${monthLabel(state.month)}`;
 
   return (
     <div className="min-h-screen">
@@ -111,38 +758,46 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           </div>
 
-          <nav
-            ref={navRef}
-            className="app-seg-row mt-4 sm:shell-nav sm:mt-5"
-            aria-label="Secções do painel"
-          >
-            {NAV_LINKS.map((l) => (
-              <NavLink
-                key={l.to}
-                to={l.to}
-                end={l.to === "/eu"}
-                className={({ isActive }) =>
-                  [
-                    "app-seg sm:nav-link",
-                    isActive ? "app-seg-active sm:nav-link-active" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")
-                }
+          <div className="relative mt-4 sm:mt-5">
+            <nav ref={navRef} className="app-seg-row sm:shell-nav" aria-label="Secções do painel">
+              {links.map((l) => (
+                <NavLink
+                  key={l.to}
+                  to={l.to}
+                  end={l.to === "/eu"}
+                  className={({ isActive }) =>
+                    [
+                      "app-seg sm:nav-link",
+                      isActive ? "app-seg-active sm:nav-link-active" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")
+                  }
+                >
+                  {l.label}
+                </NavLink>
+              ))}
+              <button
+                type="button"
+                className={`app-seg app-seg-soft sm:nav-link shrink-0 ${
+                  manageOpen ? "app-seg-active sm:nav-link-active" : ""
+                }`}
+                aria-expanded={manageOpen}
+                aria-haspopup="dialog"
+                onClick={() => setManageOpen((v) => !v)}
               >
-                {l.label}
-              </NavLink>
-            ))}
-          </nav>
+                Gerir
+              </button>
+            </nav>
+            <CompaniesManagePanel open={manageOpen} onClose={() => setManageOpen(false)} />
+          </div>
         </div>
 
         <div className="mx-auto mt-4 hidden max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 sm:mt-6 sm:flex sm:gap-y-3">
           <span className="mark hidden sm:inline-block" aria-hidden />
           <span className="sep-line hidden min-w-[3rem] flex-1 sm:block" />
           <p className="app-shell-lede w-full text-[0.75rem] leading-snug text-ink/45 sm:w-auto sm:text-[0.78rem]">
-            {onEu
-              ? "Pessoal + quatro empresas. Um painel."
-              : `Cinco caixas · ${monthLabel(state.month)}`}
+            {lede}
           </p>
           <span className="sep-line hidden w-8 sm:block sm:flex-none" />
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.72rem] text-ink/40">

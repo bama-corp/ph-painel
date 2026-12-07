@@ -8,10 +8,9 @@ import {
   type ExecutiveCard,
   type KpiStatus,
 } from "../domain/analytics";
-import { ENTITY, entityShort } from "../domain/labels";
+import { ENTITY, entityShort, visibleCompanies } from "../domain/labels";
 import { monthLabel } from "../domain/money";
 import { useStore } from "../domain/store";
-import { COMPANIES } from "../domain/types";
 import { Money } from "../ui/Money";
 import { Mark, PageHeader, Section, TotalRow } from "../ui/Page";
 
@@ -103,6 +102,7 @@ function ExecCard({ card }: { card: ExecutiveCard }) {
 
 export function Analytics() {
   const { state } = useStore();
+  const companies = visibleCompanies(state);
   const cards = buildExecutiveCards(state);
   const close = monthCloseChecklist(state);
   const flow = personalFlowSeries(state, SERIES_MONTHS);
@@ -234,7 +234,7 @@ export function Analytics() {
                 <tr key={row.entityId} className="border-b border-ink/[0.07]">
                   <td className="py-3 pr-3">
                     <Link
-                      to={ENTITY[row.entityId].path}
+                      to={ENTITY[row.entityId]?.path ?? `/e/${row.entityId}`}
                       className="border-b border-ink/20 hover:border-ink"
                     >
                       {entityShort(row.entityId)}
@@ -299,7 +299,7 @@ export function Analytics() {
                     Total <Money n={p.total} />
                   </span>
                   <span className="flex flex-wrap gap-x-3">
-                    {COMPANIES.map((id) =>
+                    {companies.map((id) =>
                       p.byEntity[id] > 0 ? (
                         <span key={id}>
                           {entityShort(id)} <Money n={p.byEntity[id]} tone="mute" />

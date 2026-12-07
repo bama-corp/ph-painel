@@ -175,7 +175,7 @@ export function KanbanBoard({ tasks, onMove, onSelect, selectedId }: Props) {
                               </span>
                             ) : t.entityId !== "pessoal" ? (
                               <span className="text-[0.58rem] uppercase tracking-[0.1em] text-ink/30">
-                                {ENTITY[t.entityId].short}
+                                {ENTITY[t.entityId]?.short ?? t.entityId}
                               </span>
                             ) : null}
                           </button>

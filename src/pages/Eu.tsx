@@ -14,8 +14,7 @@ import {
   receitaMes,
   unallocated,
 } from "../domain/engine";
-import { COMPANIES } from "../domain/types";
-import { ENTITY, type EntityTone } from "../domain/labels";
+import { ENTITY, entityMeta, visibleCompanies, type EntityTone } from "../domain/labels";
 import { monthLabel } from "../domain/money";
 import { useStore } from "../domain/store";
 import { Money } from "../ui/Money";
@@ -23,11 +22,12 @@ import { Mark, Section, Sep, TotalRow, type MarkTone } from "../ui/Page";
 
 export function Eu() {
   const { state } = useStore();
+  const companies = visibleCompanies(state);
   const p = patrimonioPessoal(state);
-  const byEntity = Object.fromEntries(
-    (["pessoal", ...COMPANIES] as const).map((id) => [id, liquidityByEntity(state, id)]),
-  ) as Record<keyof typeof ENTITY, number>;
-  const empresas = COMPANIES.reduce((s, id) => s + byEntity[id], 0);
+  const byEntity: Record<string, number> = Object.fromEntries(
+    ["pessoal", ...companies].map((id) => [id, liquidityByEntity(state, id)]),
+  );
+  const empresas = companies.reduce((s, id) => s + (byEntity[id] ?? 0), 0);
   const u = unallocated(state);
   const alerts = buildAlerts(state);
   const fluxo = fluxoMes(state);
@@ -100,8 +100,8 @@ export function Eu() {
               <Mark tone="soft" /> Das empresas — não gastes
             </p>
             <div className="mt-5 space-y-0">
-              {COMPANIES.map((id) => {
-                const e = ENTITY[id];
+              {companies.map((id) => {
+                const e = entityMeta(state, id);
                 return (
                   <div
                     key={id}
@@ -111,14 +111,20 @@ export function Eu() {
                       <Mark tone={e.tone} /> {e.short}
                     </span>
                     <span className="num text-lg font-semibold text-ink/80">
-                      {byEntity[id].toLocaleString("pt-PT")} Kz
+                      {(byEntity[id] ?? 0).toLocaleString("pt-PT")} Kz
                     </span>
                   </div>
                 );
               })}
-              <TotalRow label="Total empresas" mark="soft">
-                <Money n={empresas} />
-              </TotalRow>
+              {companies.length === 0 ? (
+                <p className="py-3 text-sm text-ink/45">
+                  Nenhuma empresa visível — usa Gerir nas tabs.
+                </p>
+              ) : (
+                <TotalRow label="Total empresas" mark="soft">
+                  <Money n={empresas} />
+                </TotalRow>
+              )}
             </div>
           </div>
         </div>
@@ -171,9 +177,13 @@ export function Eu() {
             <h2 className="section-title">Empresas</h2>
             <span className="sep-line ml-2 hidden flex-1 sm:block" />
           </div>
-          <div className="grid gap-10 sm:grid-cols-2 xl:grid-cols-4 xl:gap-12">
-            {COMPANIES.map((id) => {
-              const e = ENTITY[id];
+          <div
+            className={`grid gap-10 sm:grid-cols-2 xl:gap-12 ${
+              companies.length >= 4 ? "xl:grid-cols-4" : companies.length === 3 ? "xl:grid-cols-3" : "xl:grid-cols-2"
+            }`}
+          >
+            {companies.map((id) => {
+              const e = entityMeta(state, id);
               const contas = state.accounts.filter((a) => a.entityId === id);
               return (
                 <Col key={id} meta={e}>
@@ -185,7 +195,7 @@ export function Eu() {
                     />
                   ))}
                   <TotalRow label="Total" mark={e.tone}>
-                    <Money n={byEntity[id]} />
+                    <Money n={byEntity[id] ?? 0} />
                   </TotalRow>
                   {id === "cw" && owner > 0 && (
                     <Row label="C/C Emanuel" n={owner} tone="in" />

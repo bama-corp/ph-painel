@@ -17,7 +17,7 @@ import {
   rulesOk,
   splitSalary,
 } from "../domain/engine";
-import { entityShort } from "../domain/labels";
+import { entityShort, visibleCompanies } from "../domain/labels";
 import { kz, monthLabel, parseKzInput, roundKz } from "../domain/money";
 import { useProjects } from "../domain/projectsStore";
 import { useStore } from "../domain/store";
@@ -30,7 +30,6 @@ import type {
   IncomeOrigin,
   IncomeReceiptMode,
 } from "../domain/types";
-import { COMPANIES } from "../domain/types";
 import { KzInput, Money } from "../ui/Money";
 import { Mark, PageHeader, Section, TotalRow } from "../ui/Page";
 import { Select, type SelectOption } from "../ui/Select";
@@ -63,10 +62,6 @@ const PAYMENT_OPTIONS = [
   { value: "Outro", label: "Outro" },
 ];
 
-const COMPANY_OPTIONS = COMPANIES.map((id) => ({
-  value: id,
-  label: entityShort(id),
-}));
 
 const RULE_KEYS = [
   ["obrigacoes", "Obrigações"],
@@ -132,6 +127,14 @@ export function Orcamento() {
     setBudgetLine,
     removeBudgetLine,
   } = useStore();
+  const companyOptions = useMemo(
+    () =>
+      visibleCompanies(state).map((id) => ({
+        value: id,
+        label: entityShort(id, state),
+      })),
+    [state],
+  );
   const [draft, setDraft] = useState<BudgetRules>(state.rules);
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [entryRaw, setEntryRaw] = useState("");
@@ -441,7 +444,7 @@ export function Orcamento() {
                       <Select
                         value={companyId}
                         onChange={(v) => setIncomeSource(src.id, { companyId: v })}
-                        options={COMPANY_OPTIONS}
+                        options={companyOptions}
                       />
                     </label>
                   ) : null}
@@ -539,7 +542,7 @@ export function Orcamento() {
             {newOrigin === "empresa" ? (
               <label className="field-label w-[8.5rem]">
                 Empresa
-                <Select value={newCompanyId} onChange={setNewCompanyId} options={COMPANY_OPTIONS} />
+                <Select value={newCompanyId} onChange={setNewCompanyId} options={companyOptions} />
               </label>
             ) : null}
             <label className="field-label w-[9rem]">
@@ -864,6 +867,12 @@ export function Orcamento() {
             Há % em rascunho — guarda as regras acima, senão a distribuição usa o método antigo.
           </p>
         ) : null}
+        <p className="mb-4 text-sm text-ink/70">
+          Alocável agora:{" "}
+          <span className="num text-ink">
+            <Money n={u} tone={u > 1 ? "out" : "in"} />
+          </span>
+        </p>
         <label className="field-label max-w-xs">
           Valor da entrada (Kz)
           <input
@@ -881,17 +890,36 @@ export function Orcamento() {
             ))}
           </div>
         ) : null}
-        <button
-          type="button"
-          disabled={!rulesOk(state.rules) || entryPreview <= 0 || u <= 0}
-          onClick={onDistributeEntry}
-          className="btn-solid mt-6"
-        >
-          Distribuir esta entrada
-        </button>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <button
+            type="button"
+            disabled={!rulesOk(state.rules) || u <= 0}
+            onClick={() => {
+              setEntryRaw(String(Math.round(u)));
+              const r = distributeEntry(u);
+              if (!r.ok) {
+                showErr("entry", r.reason);
+                return;
+              }
+              setEntryRaw("");
+              clearErr();
+            }}
+            className="btn-solid"
+          >
+            Distribuir o que falta
+          </button>
+          <button
+            type="button"
+            disabled={!rulesOk(state.rules) || entryPreview <= 0 || u <= 0}
+            onClick={onDistributeEntry}
+            className="btn-ghost"
+          >
+            Distribuir esta entrada
+          </button>
+        </div>
         <p className="mt-3 text-xs leading-relaxed text-ink/40">
-          Obrigações + despesas → operacional. Projectos só por Meter manual. Máximo = alocável (
-          {kz(u)}).
+          «O que falta» usa o alocável actual ({kz(u)}). O campo manual serve para valores parciais.
+          Obrigações + despesas → operacional. Projectos só por Meter manual.
         </p>
         <ZoneErr show={errZone === "entry"} msg={err} />
       </Section>

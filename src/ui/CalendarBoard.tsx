@@ -381,7 +381,9 @@ function SideChip({
     >
       <span className="line-clamp-2 text-sm leading-snug text-ink/80">{task.title}</span>
       <span className="mt-1 flex flex-wrap gap-x-2 text-[0.65rem] uppercase tracking-[0.1em] text-ink/35">
-        {task.entityId !== "pessoal" ? <span>{ENTITY[task.entityId].short}</span> : null}
+        {task.entityId !== "pessoal" ? (
+          <span>{ENTITY[task.entityId]?.short ?? task.entityId}</span>
+        ) : null}
         {task.quadrant ? <span>{QUADRANT_LABEL[task.quadrant]}</span> : null}
         {task.due ? <span className={dueUrgencyClass(u)}>prazo</span> : <span>sem data</span>}
       </span>

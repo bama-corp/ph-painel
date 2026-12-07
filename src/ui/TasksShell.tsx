@@ -1,13 +1,15 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { ENTITY } from "../domain/labels";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useStore } from "../domain/store";
 import {
+  entityFromTasksPath,
   openCount,
   TASK_ALERTS_NAV,
   TASK_CALENDAR_NAV,
-  TASK_NAV,
+  taskNavFor,
   TASK_ROUTINE_NAV,
   TASK_SYSTEM_NAV,
+  tasksPathFor,
 } from "../domain/tasks";
 import { useTasks } from "../domain/tasksStore";
 import { FloatingPomodoro } from "./FloatingPomodoro";
@@ -17,13 +19,31 @@ const TOOL_NAV = [TASK_CALENDAR_NAV, TASK_ROUTINE_NAV, TASK_ALERTS_NAV, TASK_SYS
 
 export function TasksShell({ children }: { children?: ReactNode }) {
   const { tasks, syncStatus, syncError, pushNow } = useTasks();
+  const { state } = useStore();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const navRef = useRef<HTMLElement>(null);
+  const taskNav = taskNavFor(state);
+  const visibleCompanyLabels = taskNav
+    .filter((l) => l.entityId !== "pessoal")
+    .map((l) => l.label);
 
   useEffect(() => {
     const active = navRef.current?.querySelector(".nav-link-active, .app-seg-active");
     active?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
   }, [pathname]);
+
+  useEffect(() => {
+    const seg = pathname.replace(/^\/tarefas\/?/, "").split("/")[0];
+    if (!seg || ["sistema", "calendario", "alertas", "rotina", "minhas"].includes(seg)) return;
+    const entity = entityFromTasksPath(seg, state);
+    if (entity === "pessoal") return;
+    const hidden = (state.hiddenCompanyIds ?? []).includes(entity);
+    const archived = (state.companies ?? []).find((c) => c.id === entity)?.archived;
+    if (hidden || archived) {
+      navigate(tasksPathFor("pessoal", state), { replace: true });
+    }
+  }, [pathname, state, navigate]);
 
   const syncLabel =
     syncStatus === "synced"
@@ -70,7 +90,7 @@ export function TasksShell({ children }: { children?: ReactNode }) {
             <div>
               <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">Tarefas</p>
               <h1 className="font-display text-[1.45rem] font-semibold tracking-tight text-ink">
-                {TASK_NAV.find((l) =>
+                {taskNav.find((l) =>
                   l.to === "/tarefas" ? pathname === "/tarefas" || pathname === "/tarefas/" : pathname.startsWith(l.to),
                 )?.label ??
                   TOOL_NAV.find((l) => pathname.startsWith(l.to))?.label ??
@@ -95,7 +115,7 @@ export function TasksShell({ children }: { children?: ReactNode }) {
             className="app-seg-row mt-4 sm:shell-nav sm:mt-5"
             aria-label="Âmbito das tarefas"
           >
-            {TASK_NAV.map((l) => {
+            {taskNav.map((l) => {
               const n = openCount(tasks, l.entityId);
               return (
                 <NavLink
@@ -147,8 +167,8 @@ export function TasksShell({ children }: { children?: ReactNode }) {
           <span className="mark hidden sm:inline-block" aria-hidden />
           <span className="sep-line hidden min-w-[3rem] flex-1 sm:block" />
           <p className="app-shell-lede text-[0.75rem] leading-snug text-ink/45 sm:text-[0.78rem]">
-            Minhas + {ENTITY.cw.short}, {ENTITY.rove.short}, {ENTITY.picasso.short},{" "}
-            {ENTITY.ph.short}. BD Neon própria (separada das Finanças).
+            Minhas{visibleCompanyLabels.length ? ` + ${visibleCompanyLabels.join(", ")}` : ""}.
+            BD Neon própria (separada das Finanças).
           </p>
           <button
             type="button"

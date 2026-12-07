@@ -1,19 +1,26 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { ENTITY } from "../domain/labels";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   activeProjectCount,
+  entityFromProjectsPath,
   isProjectsNavSegment,
-  PROJECT_NAV,
+  projectNavFor,
   projectsPathFor,
 } from "../domain/projects";
 import { useProjects } from "../domain/projectsStore";
+import { useStore } from "../domain/store";
 import { Mark } from "./Page";
 
 export function ProjectosShell({ children }: { children?: ReactNode }) {
   const { projects, syncStatus, syncError, pushNow } = useProjects();
+  const { state } = useStore();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const navRef = useRef<HTMLElement>(null);
+  const projectNav = projectNavFor(state);
+  const visibleCompanyLabels = projectNav
+    .filter((l) => l.entityId !== "all" && l.entityId !== "pessoal")
+    .map((l) => l.label);
 
   /** No detalhe, destacar o âmbito do projecto no menu. */
   const detailNavPath = useMemo(() => {
@@ -34,6 +41,18 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
     active?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
   }, [pathname]);
 
+  useEffect(() => {
+    const seg = pathname.replace(/^\/projectos\/?/, "").split("/")[0];
+    if (!seg || !isProjectsNavSegment(seg, state)) return;
+    const entity = entityFromProjectsPath(seg, state);
+    if (!entity || entity === "all" || entity === "pessoal") return;
+    const hidden = (state.hiddenCompanyIds ?? []).includes(entity);
+    const archived = (state.companies ?? []).find((c) => c.id === entity)?.archived;
+    if (hidden || archived) {
+      navigate(projectsPathFor("all", state), { replace: true });
+    }
+  }, [pathname, state, navigate]);
+
   const syncLabel =
     syncStatus === "synced"
       ? "Neon · sync"
@@ -52,7 +71,7 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
 
   const mobileTitle =
     detailProject?.name ??
-    PROJECT_NAV.find((l) =>
+    projectNav.find((l) =>
       l.end ? pathname === l.to || pathname === `${l.to}/` : pathname.startsWith(l.to),
     )?.label ??
     "Projectos";
@@ -104,7 +123,7 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
             className="app-seg-row mt-4 sm:shell-nav sm:mt-5"
             aria-label="Âmbito dos projectos"
           >
-            {PROJECT_NAV.map((l) => {
+            {projectNav.map((l) => {
               const n = activeProjectCount(projects, l.entityId);
               const active = detailNavPath === l.to;
               return (
@@ -137,8 +156,9 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
           </span>
           <span className="sep-line hidden min-w-[3rem] flex-1 sm:block" />
           <p className="app-shell-lede text-[0.75rem] leading-snug text-ink/45 sm:text-[0.78rem]">
-            Contentores de trabalho por âmbito — Minhas + {ENTITY.cw.short}, {ENTITY.rove.short},{" "}
-            {ENTITY.picasso.short}, {ENTITY.ph.short}. Ligados às Tarefas.
+            Contentores de trabalho por âmbito — Minhas
+            {visibleCompanyLabels.length ? ` + ${visibleCompanyLabels.join(", ")}` : ""}.
+            Ligados às Tarefas.
           </p>
           <button
             type="button"

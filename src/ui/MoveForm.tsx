@@ -1,13 +1,11 @@
-import { useState, type FormEvent } from "react";
-import { CW_CATS, KIND_LABEL } from "../domain/engine";
+import { useMemo, useState, type FormEvent } from "react";
+import { CW_CATS, KIND_LABEL, liquidityOf } from "../domain/engine";
 import { entitySelectOptions, entityShort } from "../domain/labels";
-import { parseKzInput, todayIso } from "../domain/money";
+import { kz, parseKzInput, todayIso } from "../domain/money";
 import { useStore } from "../domain/store";
 import type { CostNature, CwCategory, EntityId, MovementKind } from "../domain/types";
 import { DateField } from "./DateField";
 import { Select } from "./Select";
-
-const ENTITY_OPTIONS = entitySelectOptions("full");
 
 const KIND_OPTIONS = Object.entries(KIND_LABEL)
   .filter(
@@ -37,6 +35,10 @@ const OWNER: MovementKind[] = [
 
 export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
   const { state, addMovement } = useStore();
+  const entityOptions = useMemo(
+    () => entitySelectOptions("full", { state }),
+    [state],
+  );
   const [open, setOpen] = useState(false);
   const [entityId, setEntityId] = useState<EntityId>(defaultEntity ?? "pessoal");
   const [kind, setKind] = useState<MovementKind>("despesa");
@@ -51,9 +53,109 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
   const [responsible, setResponsible] = useState("");
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
+  const [amountMode, setAmountMode] = useState<"valor" | "ficou">("valor");
+  const [ficouRaw, setFicouRaw] = useState("");
 
   const accounts = state.accounts.filter((a) => a.entityId === entityId);
   const otherAccounts = state.accounts.filter((a) => a.entityId !== entityId);
+
+  /** Conta de referência do extracto: entrada (receita) ou saída (resto). */
+  const ficouInflow = kind === "receita";
+  const ficouAccountId = ficouInflow
+    ? toId || fromId || accounts[0]?.id || ""
+    : fromId;
+  const liveBalance = ficouAccountId ? liquidityOf(state, ficouAccountId) : 0;
+  const kindLabel = KIND_LABEL[kind] ?? kind;
+  const ficouAccountHint = ficouInflow ? "conta de entrada" : "conta de saída";
+
+  const ficouPreview = useMemo(() => {
+    if (amountMode !== "ficou") return null;
+    if (!ficouAccountId) return { ok: false as const, reason: "Escolhe a conta." };
+    const ficou = parseKzInput(ficouRaw);
+    if (ficou == null) return { ok: false as const, reason: "Indica o que ficou na conta." };
+    const delta = Math.round((liveBalance - ficou) * 100) / 100;
+    if (delta === 0) {
+      return { ok: false as const, reason: "Saldo igual ao extracto — nada a registar." };
+    }
+    if (ficouInflow) {
+      if (delta > 0) {
+        return {
+          ok: false as const,
+          reason: `Saldo desceu (${kz(liveBalance)} → ${kz(ficou)}). Para saídas usa outro tipo ou o modo Valor.`,
+        };
+      }
+      return { ok: true as const, amount: -delta, ficou };
+    }
+    if (delta < 0) {
+      return {
+        ok: false as const,
+        reason: `Saldo subiu (${kz(liveBalance)} → ${kz(ficou)}). Para entradas usa receita ou o modo Valor.`,
+      };
+    }
+    return { ok: true as const, amount: delta, ficou };
+  }, [amountMode, ficouInflow, ficouAccountId, ficouRaw, liveBalance]);
+
+  /** Impacto nas contas: sai / entra e saldo depois. */
+  const impact = useMemo(() => {
+    const n =
+      amountMode === "ficou"
+        ? ficouPreview?.ok
+          ? ficouPreview.amount
+          : null
+        : parseKzInput(amount);
+
+    type Leg = {
+      id: string;
+      name: string;
+      before: number;
+      after: number;
+      delta: number;
+      role: "sai" | "entra";
+    };
+
+    if (n == null || n <= 0) return { amount: null as number | null, legs: [] as Leg[] };
+
+    const legs: Leg[] = [];
+    const push = (id: string, role: "sai" | "entra") => {
+      if (!id || legs.some((l) => l.id === id)) return;
+      const acc = state.accounts.find((a) => a.id === id);
+      if (!acc) return;
+      const before = liquidityOf(state, id);
+      const after = role === "sai" ? before - n : before + n;
+      legs.push({
+        id,
+        name:
+          acc.entityId === entityId
+            ? acc.name
+            : `${entityShort(acc.entityId, state)} · ${acc.name}`,
+        before,
+        after,
+        delta: role === "sai" ? -n : n,
+        role,
+      });
+    };
+
+    if (kind === "receita") {
+      push(toId || fromId || accounts[0]?.id || "", "entra");
+    } else if (kind === "despesa") {
+      push(fromId, "sai");
+    } else {
+      push(fromId, "sai");
+      if (toId) push(toId, "entra");
+    }
+
+    return { amount: n, legs };
+  }, [
+    amountMode,
+    ficouPreview,
+    amount,
+    kind,
+    fromId,
+    toId,
+    accounts,
+    state,
+    entityId,
+  ]);
 
   const fromOptions = [
     { value: "", label: "—" },
@@ -82,7 +184,14 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const n = parseKzInput(amount) ?? Number.NaN;
+    let n = parseKzInput(amount) ?? Number.NaN;
+    if (amountMode === "ficou") {
+      if (!ficouPreview?.ok) {
+        setErr(ficouPreview?.reason ?? "Indica o que ficou na conta.");
+        return;
+      }
+      n = ficouPreview.amount;
+    }
     if (!n || n <= 0) {
       setErr("Valor inválido.");
       return;
@@ -186,6 +295,8 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
   function done() {
     setErr("");
     setAmount("");
+    setFicouRaw("");
+    setAmountMode("valor");
     setNote("");
     setOpen(false);
   }
@@ -213,34 +324,162 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
               setEntityId(v);
               setFromId(state.accounts.find((a) => a.entityId === v)?.id ?? "");
             }}
-            options={ENTITY_OPTIONS}
+            options={entityOptions}
           />
         </label>
         <label className="field-label">
           Tipo
-          <Select value={kind} onChange={setKind} options={KIND_OPTIONS} />
+          <Select
+            value={kind}
+            onChange={(v) => {
+              setKind(v);
+              setErr("");
+            }}
+            options={KIND_OPTIONS}
+          />
         </label>
         <label className="field-label">
           Data
           <DateField value={at} onChange={setAt} />
         </label>
-        <label className="field-label">
-          Valor (Kz)
-          <input
-            className="field num text-base font-normal normal-case tracking-normal text-ink sm:text-sm"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            inputMode="decimal"
-            required
-          />
-        </label>
+
+        <div className="col-span-full space-y-3 sm:col-span-2">
+          <div
+            className="move-amount-seg"
+            role="tablist"
+            aria-label="Como indicar o montante"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={amountMode === "valor"}
+              className={`move-amount-seg__btn ${amountMode === "valor" ? "is-active" : ""}`}
+              onClick={() => setAmountMode("valor")}
+            >
+              Valor
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={amountMode === "ficou"}
+              className={`move-amount-seg__btn ${amountMode === "ficou" ? "is-active" : ""}`}
+              onClick={() => setAmountMode("ficou")}
+            >
+              Ficou na conta
+            </button>
+          </div>
+
+          {amountMode === "ficou" ? (
+            <div className="move-ficou">
+              <div className="move-ficou__rail">
+                <div className="move-ficou__cell">
+                  <span className="move-ficou__kicker">No painel</span>
+                  <p className="move-ficou__figure num">
+                    {ficouAccountId ? kz(liveBalance) : "—"}
+                  </p>
+                  <p className="move-ficou__hint">
+                    {ficouAccountId ? ficouAccountHint : "escolhe a conta abaixo"}
+                  </p>
+                </div>
+                <span className="move-ficou__arrow" aria-hidden>
+                  →
+                </span>
+                <label className="move-ficou__cell move-ficou__cell--input">
+                  <span className="move-ficou__kicker">No extracto</span>
+                  <input
+                    className="move-ficou__input num"
+                    value={ficouRaw}
+                    onChange={(e) => setFicouRaw(e.target.value)}
+                    inputMode="decimal"
+                    placeholder="0,00"
+                    required
+                    aria-label="O que ficou na conta"
+                  />
+                  <span className="move-ficou__hint">saldo depois do movimento</span>
+                </label>
+              </div>
+              {ficouPreview && !ficouPreview.ok && ficouRaw.trim() ? (
+                <p className="move-ficou__result is-err">{ficouPreview.reason}</p>
+              ) : !ficouPreview?.ok ? (
+                <p className="move-ficou__result is-muted">
+                  Escreve o saldo do extracto — o painel calcula o {kindLabel.toLowerCase()}.
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <div className="move-ficou move-ficou--valor">
+              <label className="move-ficou__cell move-ficou__cell--input block max-w-[16rem]">
+                <span className="move-ficou__kicker">Montante (Kz)</span>
+                <input
+                  className="move-ficou__input num"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  required
+                  aria-label="Valor do movimento"
+                />
+                <span className="move-ficou__hint">{kindLabel}</span>
+              </label>
+            </div>
+          )}
+
+          {impact.amount != null && impact.amount > 0 ? (
+            <div className="move-impact" aria-live="polite">
+              <div className="move-impact__head">
+                <span className="move-impact__kind">{kindLabel}</span>
+                <span className="move-impact__amount num">{kz(impact.amount)}</span>
+              </div>
+              <ul className="move-impact__legs">
+                {impact.legs.map((leg) => (
+                  <li key={leg.id} className="move-impact__leg">
+                    <div className="move-impact__leg-top">
+                      <span
+                        className={`move-impact__badge ${
+                          leg.role === "entra" ? "is-in" : "is-out"
+                        }`}
+                      >
+                        {leg.role === "entra" ? "Entra" : "Sai"}
+                      </span>
+                      <span className="move-impact__acc">{leg.name}</span>
+                      <span
+                        className={`move-impact__delta num ${
+                          leg.role === "entra" ? "is-in" : "is-out"
+                        }`}
+                      >
+                        {leg.role === "entra" ? "+" : "−"}
+                        {kz(impact.amount)}
+                      </span>
+                    </div>
+                    <p className="move-impact__path num">
+                      {kz(leg.before)}
+                      <span className="move-impact__path-arrow">→</span>
+                      {kz(leg.after)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              {impact.legs.length === 0 ? (
+                <p className="move-impact__empty">Escolhe De / Para para ver o efeito nas contas.</p>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
         <label className="field-label">
           De
           <Select value={fromId} onChange={setFromId} options={fromOptions} />
         </label>
         <label className="field-label">
           Para
-          <Select value={toId} onChange={setToId} options={toOptions} />
+          <Select
+            value={toId}
+            onChange={(v) => {
+              setToId(v);
+              if (ficouInflow && amountMode === "ficou" && v) setFromId(v);
+            }}
+            options={toOptions}
+          />
         </label>
         {entityId === "cw" && kind === "receita" && (
           <label className="field-label">

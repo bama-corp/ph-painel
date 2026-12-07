@@ -1,12 +1,39 @@
-export type EntityId = "pessoal" | "cw" | "rove" | "picasso" | "ph";
+/**
+ * Âmbito no ledger: «pessoal» ou id de empresa (builtins cw/rove/picasso/ph ou slug criado).
+ */
+export type EntityId = string;
 
-export const COMPANIES: Exclude<EntityId, "pessoal">[] = ["cw", "rove", "picasso", "ph"];
+/** Id de empresa (nunca «pessoal»). */
+export type CompanyId = string;
+
+/** Tom visual partilhado por Mark, rails e headers. */
+export type EntityTone = "ink" | "pine" | "copper" | "moss" | "clay";
+
+/** Empresa no registo dinâmico (Finanças → Gerir). */
+export type CompanyRecord = {
+  id: CompanyId;
+  short: string;
+  full: string;
+  /** Path canónico (ex. /pds, /e/minha-lda). */
+  path: string;
+  tone: EntityTone;
+  lede?: string;
+  /** Soft-delete: sai das tabs; ledger fica. */
+  archived?: boolean;
+  /** Saldo vivo transferido no arquivo (sugestão ao reactivar). */
+  archivedSaldo?: number;
+  /** Para onde foi o saldo no arquivo. */
+  archivedSaldoTo?: EntityId;
+};
+
+/** @deprecated Prefer activeCompanyIds(state) de companies.ts */
+export const COMPANIES: CompanyId[] = ["cw", "rove", "picasso", "ph"];
 
 /** Classificação de ownership — nunca inferida só pelo entityId da conta. */
 export type OwnershipClass = "own" | "custody" | "company";
 
 /** Versão actual do schema persistido. */
-export const SCHEMA_VERSION = 27;
+export const SCHEMA_VERSION = 31;
 
 export type MovementKind =
   | "receita"
@@ -184,7 +211,7 @@ export type IncomeOrigin = "pessoal" | "empresa";
 /** Fixo = valor + forma de pagamento; por_cliente = ligado a cliente (Plural ou nome livre). */
 export type IncomeReceiptMode = "fixo" | "por_cliente";
 
-export type CompanyEntityId = Exclude<EntityId, "pessoal">;
+export type CompanyEntityId = CompanyId;
 
 /**
  * Fonte de renda pessoal planeada. Não é movimento — é planeamento.
@@ -235,6 +262,13 @@ export type AppState = {
   notes: NotebookEntry[];
   /** Parties que o utilizador removeu — a migrate não as ressuscita a partir do seed. */
   removedPartyIds: string[];
+  /**
+   * Empresas ocultas na navegação e menus (UI).
+   * Dados/ledger ficam; basta tirar o id para voltar a mostrar.
+   */
+  hiddenCompanyIds: CompanyId[];
+  /** Registo de empresas (activas + arquivadas). */
+  companies: CompanyRecord[];
 };
 
 export type AlertTone = "warn" | "bad" | "info";

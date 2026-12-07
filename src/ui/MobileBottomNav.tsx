@@ -30,6 +30,7 @@ const TABS = [
         "/plural",
         "/picasso",
         "/ph",
+        "/e/",
         "/analytics",
         "/movimentos",
         "/decisao",
