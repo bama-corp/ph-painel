@@ -1,3 +1,4 @@
+import { applyBankVaultNipFix, normalizeBankVault } from "./bankVault";
 import { normalizeCompanies } from "./companies";
 import { applyDeallocateAll, partyOf, postLiquidityAdjustment, snapEntityLiveTotal } from "./engine";
 import {
@@ -233,6 +234,7 @@ export function migrate(state: AppState): AppState {
       ),
     ),
   ];
+  const bankVault = normalizeBankVault(state.bankVault);
 
   let next: AppState = {
     ...state,
@@ -243,6 +245,7 @@ export function migrate(state: AppState): AppState {
     removedPartyIds,
     hiddenCompanyIds,
     companies,
+    bankVault,
     movements: (state.movements ?? []).map((m) => {
       const raw = m as Movement & { project_id?: string };
       const projectId = String(raw.projectId ?? raw.project_id ?? "").trim();
@@ -260,6 +263,11 @@ export function migrate(state: AppState): AppState {
     budgetLines: migrateBudgetLines(state),
     roveClients: state.roveClients ?? seed.roveClients,
   };
+
+  // v33 — NIPs do cofre corrigidos.
+  if (fromVersion < 33) {
+    next = { ...next, bankVault: applyBankVaultNipFix(next.bankVault) };
+  }
 
   // v16 — bolsos a zero para realocar com os saldos novos.
   if (fromVersion < 16) {

@@ -16,6 +16,16 @@ import {
   type MovementResult,
   type OpeningEditResult,
 } from "./engine";
+import {
+  formatOfflineBytes,
+  formatOfflineWhen,
+  readOfflineLog,
+  readOfflineMeta,
+  summarizeMovement,
+  writeOfflineSnapshot,
+  type OfflineMeta,
+  type OfflineOccurrence,
+} from "./offline";
 import { downloadStateJson, exportStateJson, importStateJson, loadState, STORAGE_KEY } from "./persist";
 import { fetchRemoteState, pushRemoteState } from "./remote";
 import {
@@ -30,6 +40,7 @@ import {
   applySplitMethodRules,
   detectBudgetMethodId,
 } from "./definicaoRules";
+import { applyUpdateBankVaultItem } from "./bankVault";
 import {
   applyAddCompany,
   applyArchiveCompany,
@@ -39,6 +50,7 @@ import {
 } from "./companies";
 import type {
   AppState,
+  BankVaultItem,
   BudgetBucket,
   BudgetLine,
   BudgetRules,
@@ -160,10 +172,20 @@ type Store = {
     id: CompanyId,
     opts?: { amount?: number; transferFrom?: EntityId },
   ) => { ok: true } | { ok: false; reason: string };
+  setBankVaultItem: (
+    bankId: string,
+    itemId: string,
+    patch: Partial<Omit<BankVaultItem, "id">>,
+  ) => { ok: true } | { ok: false; reason: string };
   exportJson: () => string;
   downloadJson: () => void;
   importJson: (raw: string) => { ok: true } | { ok: false; reason: string };
   pushNow: () => Promise<void>;
+  /** Meta da última gravação local (offline). */
+  offlineMeta: OfflineMeta;
+  /** Últimas ocorrências gravadas offline (movimentos, etc.). */
+  offlineLog: OfflineOccurrence[];
+  refreshOffline: () => void;
 };
 
 const Ctx = createContext<Store | null>(null);
@@ -188,6 +210,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   });
   const skipPush = useRef(true);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingOccurrence = useRef<OfflineOccurrence | null>(null);
+  const [offlineMeta, setOfflineMeta] = useState<OfflineMeta>(() => readOfflineMeta());
+  const [offlineLog, setOfflineLog] = useState<OfflineOccurrence[]>(() => readOfflineLog());
+
+  function refreshOffline() {
+    setOfflineMeta(readOfflineMeta());
+    setOfflineLog(readOfflineLog());
+  }
+
+  function persistLocal(next: AppState, occurrence?: OfflineOccurrence | null) {
+    const occ = occurrence ?? pendingOccurrence.current;
+    pendingOccurrence.current = null;
+    const meta = writeOfflineSnapshot(next, occ ?? undefined);
+    setOfflineMeta(meta);
+    if (occ) setOfflineLog(readOfflineLog());
+  }
 
   async function runPluralSync(): Promise<{ ok: true } | { ok: false; reason: string }> {
     setPluralSync((p) => ({ ...p, status: "syncing", error: null }));
@@ -253,18 +291,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       if (remote.ok) {
         setState(remote.state);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(remote.state));
+        persistLocal(remote.state);
         const pushed = await pushRemoteState(remote.state);
         setSyncStatus(pushed.ok ? "synced" : "offline");
         setSyncError(pushed.ok ? null : pushed.reason);
       } else if (remote.empty) {
         const local = loadState();
         setState(local);
+        persistLocal(local);
         const pushed = await pushRemoteState(local);
         setSyncStatus(pushed.ok ? "synced" : "offline");
         setSyncError(pushed.ok ? null : pushed.reason);
       } else {
-        setState(loadState());
+        const local = loadState();
+        setState(local);
+        persistLocal(local);
         setSyncStatus("offline");
         setSyncError(remote.reason);
       }
@@ -288,7 +329,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!ready) return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    persistLocal(state);
     if (skipPush.current) {
       skipPush.current = false;
       return;
@@ -323,7 +364,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!hasNew) return;
       skipPush.current = true;
       setState(remote.state);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(remote.state));
+      persistLocal(remote.state);
       setSyncStatus("synced");
     }
     function onVis() {
@@ -356,9 +397,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     syncError,
     pluralSync,
     syncPlural: runPluralSync,
+    offlineMeta,
+    offlineLog,
+    refreshOffline,
     addMovement: (m) => {
       const result = applyAddMovement(stateRef.current, m, uid("m"));
-      if (result.ok) commitState(result.state);
+      if (result.ok) {
+        pendingOccurrence.current = summarizeMovement(result.movement);
+        commitState(result.state);
+      }
       return result;
     },
     removeMovement: (id) => {
@@ -367,10 +414,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         reason: "Estado indisponível.",
       };
       setState((s) => {
-        if (!s.movements.some((m) => m.id === id)) {
+        const victim = s.movements.find((m) => m.id === id);
+        if (!victim) {
           result = { ok: false, reason: "Movimento inexistente." };
           return s;
         }
+        pendingOccurrence.current = {
+          id: `occ-del-${id}`,
+          at: new Date().toISOString(),
+          label: `Apagado · ${summarizeMovement(victim).label}`,
+          movementId: id,
+          kind: victim.kind,
+          amount: victim.amount,
+        };
         result = { ok: true };
         return { ...s, movements: s.movements.filter((m) => m.id !== id) };
       });
@@ -381,6 +437,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setState((s) => {
         result = applyPartyPayment(s, { ...opts, id: uid("m") });
         if (!result.ok) return s;
+        if (result.ok) pendingOccurrence.current = summarizeMovement(result.movement);
         return archivePartyIfSettled(result.state, opts.partyId);
       });
       return result;
@@ -390,6 +447,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setState((s) => {
         result = applyPartyCollection(s, { ...opts, id: uid("m") });
         if (!result.ok) return s;
+        if (result.ok) pendingOccurrence.current = summarizeMovement(result.movement);
         return archivePartyIfSettled(result.state, opts.partyId);
       });
       return result;
@@ -704,6 +762,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     reset: () => {
       localStorage.removeItem(STORAGE_KEY);
       const next = seedState();
+      pendingOccurrence.current = {
+        id: `occ-reset-${Date.now()}`,
+        at: new Date().toISOString(),
+        label: "Repor seed",
+        detail: "Snapshot local reposto",
+      };
       skipPush.current = false;
       setState(next);
     },
@@ -745,6 +809,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       commitState(r.state);
       return { ok: true as const };
     },
+    setBankVaultItem: (bankId, itemId, patch) => {
+      const s = stateRef.current;
+      const bank = (s.bankVault ?? []).find((b) => b.id === bankId);
+      if (!bank) return { ok: false as const, reason: "Banco inexistente." };
+      if (!bank.items.some((i) => i.id === itemId)) {
+        return { ok: false as const, reason: "Conta inexistente." };
+      }
+      skipPush.current = false;
+      commitState({
+        ...s,
+        bankVault: applyUpdateBankVaultItem(s.bankVault ?? [], bankId, itemId, patch),
+      });
+      return { ok: true as const };
+    },
     exportJson: () => exportStateJson(state),
     downloadJson: () => downloadStateJson(state),
     importJson: (raw) => {
@@ -759,6 +837,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }
+
+export { formatOfflineBytes, formatOfflineWhen };
+export type { OfflineMeta, OfflineOccurrence };
 
 export function useStore() {
   const ctx = useContext(Ctx);

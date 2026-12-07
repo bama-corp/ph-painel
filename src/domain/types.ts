@@ -33,7 +33,26 @@ export const COMPANIES: CompanyId[] = ["cw", "rove", "picasso", "ph"];
 export type OwnershipClass = "own" | "custody" | "company";
 
 /** Versão actual do schema persistido. */
-export const SCHEMA_VERSION = 31;
+export const SCHEMA_VERSION = 33;
+
+/** Conta / cartão no cofre bancário (dados sensíveis — só neste dispositivo). */
+export type BankVaultItem = {
+  id: string;
+  /** Ex. Conta 01 */
+  label?: string;
+  accountNumber?: string;
+  iban?: string;
+  nip?: string;
+  cardNumber?: string;
+  expiry?: string;
+  securityCode?: string;
+};
+
+export type BankVaultInstitution = {
+  id: string;
+  name: string;
+  items: BankVaultItem[];
+};
 
 export type MovementKind =
   | "receita"
@@ -269,6 +288,8 @@ export type AppState = {
   hiddenCompanyIds: CompanyId[];
   /** Registo de empresas (activas + arquivadas). */
   companies: CompanyRecord[];
+  /** Cofre: N° conta, IBAN, NIP, cartões (local). */
+  bankVault: BankVaultInstitution[];
 };
 
 export type AlertTone = "warn" | "bad" | "info";

@@ -8,6 +8,7 @@ import {
   RITMO,
   type ManualSection,
 } from "../domain/cadernoManual";
+import { formatOfflineBytes, formatOfflineWhen } from "../domain/offline";
 import { formatDatePt, todayIso } from "../domain/money";
 import { useStore } from "../domain/store";
 import { Mark, PageHeader, Section, Sep } from "../ui/Page";
@@ -93,7 +94,17 @@ function CompactTerms({ terms }: { terms: { t: string; d: string }[] }) {
 }
 
 export function Caderno() {
-  const { state, addNote, setNote, removeNote, downloadJson, importJson } = useStore();
+  const {
+    state,
+    addNote,
+    setNote,
+    removeNote,
+    downloadJson,
+    importJson,
+    offlineMeta,
+    offlineLog,
+    syncStatus,
+  } = useStore();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -219,12 +230,44 @@ export function Caderno() {
       </div>
 
       {showBackup ? (
-        <p className="mt-3 max-w-xl text-xs leading-relaxed text-ink/45">
-          schema v{state.schemaVersion} · snapshot {formatDatePt(state.asOf)}. Os dados vivem no
-          localStorage deste domínio (localhost ≠ vercel.app). Em produção: F12 →{" "}
-          <code className="text-ink/60">copy(localStorage.getItem(&quot;ph-painel-v3&quot;))</code> →
-          ficheiro .json → Importar.
-        </p>
+        <div className="mt-3 max-w-xl space-y-3 border border-ink/10 bg-wash/40 p-3 text-xs leading-relaxed text-ink/55">
+          <p>
+            schema v{state.schemaVersion} · snapshot {formatDatePt(state.asOf)}. Os dados vivem no
+            localStorage deste domínio (localhost ≠ vercel.app).
+          </p>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.72rem]">
+            <dt className="text-ink/40">Última gravação offline</dt>
+            <dd className="text-ink/75">{formatOfflineWhen(offlineMeta.lastWriteAt)}</dd>
+            <dt className="text-ink/40">Tamanho</dt>
+            <dd className="num text-ink/75">{formatOfflineBytes(offlineMeta.bytes)}</dd>
+            <dt className="text-ink/40">Sync Neon</dt>
+            <dd className="text-ink/75">{syncStatus}</dd>
+          </dl>
+          {offlineMeta.lastOccurrence ? (
+            <p>
+              <span className="text-ink/40">Última ocorrência · </span>
+              <span className="text-ink/80">{offlineMeta.lastOccurrence.label}</span>
+              <span className="mt-0.5 block text-[0.65rem] text-ink/35">
+                {formatOfflineWhen(offlineMeta.lastOccurrence.at)}
+              </span>
+            </p>
+          ) : null}
+          {offlineLog.length > 0 ? (
+            <ul className="max-h-40 space-y-1 overflow-y-auto border-t border-ink/8 pt-2">
+              {offlineLog.slice(0, 10).map((o) => (
+                <li key={o.id} className="text-[0.72rem]">
+                  <span className="text-ink/75">{o.label}</span>
+                  <span className="ml-2 text-ink/35">{formatOfflineWhen(o.at)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <p>
+            F12 →{" "}
+            <code className="text-ink/60">copy(localStorage.getItem(&quot;ph-painel-v3&quot;))</code> →
+            ficheiro .json → Importar.
+          </p>
+        </div>
       ) : null}
 
       {vista === "fundamentos" ? (

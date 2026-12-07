@@ -7,8 +7,9 @@ import {
   archivedCompanies,
   restoreTransferSources,
 } from "../domain/companies";
-import { liquidityByEntity } from "../domain/engine";
+import { KIND_LABEL, liquidityByEntity } from "../domain/engine";
 import { navLinksFor, redirectIfHiddenCompany, visibleCompanies } from "../domain/labels";
+import { formatOfflineBytes, formatOfflineWhen } from "../domain/offline";
 import { monthLabel, parseKzInput } from "../domain/money";
 import { useStore } from "../domain/store";
 import type { CompanyId, EntityId } from "../domain/types";
@@ -16,7 +17,40 @@ import { AssistenteFab } from "../pages/Assistente";
 import { useConfirm } from "./ConfirmDialog";
 
 function SyncBadge() {
-  const { syncStatus, syncError, pushNow, ready } = useStore();
+  const {
+    syncStatus,
+    syncError,
+    pushNow,
+    ready,
+    offlineMeta,
+    offlineLog,
+    refreshOffline,
+    state,
+    downloadJson,
+  } = useStore();
+  const [open, setOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    refreshOffline();
+    function onDoc(e: PointerEvent) {
+      if (!panelRef.current?.contains(e.target as Node)) setOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    const t = window.setTimeout(() => document.addEventListener("pointerdown", onDoc), 0);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(t);
+      document.removeEventListener("pointerdown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+    // Só ao abrir — refreshOffline muda a cada render do store
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   if (!ready) return <span className="text-ink/35">A carregar BD…</span>;
   const label =
     syncStatus === "synced"
@@ -28,17 +62,129 @@ function SyncBadge() {
           : syncStatus === "offline"
             ? "Offline (local)"
             : "Erro sync";
+
+  const lastMoves = state.movements.slice(0, 5);
+
   return (
-    <button
-      type="button"
-      title={syncError ?? "Clica para forçar gravação na BD"}
-      onClick={() => void pushNow()}
-      className={`min-h-10 tracking-wide sm:min-h-0 ${
-        syncStatus === "error" || syncStatus === "offline" ? "text-rust" : "hover:text-ink"
-      }`}
-    >
-      {label}
-    </button>
+    <div className="relative">
+      <button
+        type="button"
+        title={syncError ?? "Consultar versão offline / forçar sync"}
+        onClick={() => setOpen((v) => !v)}
+        className={`min-h-10 tracking-wide sm:min-h-0 ${
+          syncStatus === "error" || syncStatus === "offline" ? "text-rust" : "hover:text-ink"
+        }`}
+      >
+        {label}
+      </button>
+      {open ? (
+        <div
+          ref={panelRef}
+          className="absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-2rem))] rounded-md border border-ink/12 bg-[rgb(var(--paper))] p-3 shadow-sm"
+          role="dialog"
+          aria-label="Versão offline"
+        >
+          <p className="font-display text-[0.95rem] tracking-tight text-ink">Offline local</p>
+          <p className="mt-1 text-[0.72rem] leading-snug text-ink/50">
+            Cada movimento grava já no browser. A BD (Neon) sincroniza a seguir.
+          </p>
+
+          <dl className="mt-3 space-y-1.5 text-[0.72rem]">
+            <div className="flex justify-between gap-3">
+              <dt className="text-ink/40">Última gravação</dt>
+              <dd className="text-right text-ink/75">
+                {formatOfflineWhen(offlineMeta.lastWriteAt)}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-ink/40">Tamanho</dt>
+              <dd className="num text-ink/75">{formatOfflineBytes(offlineMeta.bytes)}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-ink/40">Movimentos</dt>
+              <dd className="num text-ink/75">{offlineMeta.movements}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-ink/40">Sync</dt>
+              <dd className="text-ink/75">{label}</dd>
+            </div>
+          </dl>
+
+          {offlineMeta.lastOccurrence ? (
+            <div className="mt-3 border-t border-ink/8 pt-2.5">
+              <p className="text-[0.62rem] font-medium uppercase tracking-[0.14em] text-ink/35">
+                Última ocorrência
+              </p>
+              <p className="mt-1 text-[0.82rem] text-ink">{offlineMeta.lastOccurrence.label}</p>
+              {offlineMeta.lastOccurrence.detail ? (
+                <p className="mt-0.5 text-[0.7rem] text-ink/45">
+                  {offlineMeta.lastOccurrence.detail}
+                </p>
+              ) : null}
+              <p className="mt-0.5 text-[0.65rem] text-ink/35">
+                {formatOfflineWhen(offlineMeta.lastOccurrence.at)}
+              </p>
+            </div>
+          ) : null}
+
+          {offlineLog.length > 0 ? (
+            <div className="mt-3 border-t border-ink/8 pt-2.5">
+              <p className="text-[0.62rem] font-medium uppercase tracking-[0.14em] text-ink/35">
+                Histórico offline
+              </p>
+              <ul className="mt-1.5 max-h-36 space-y-1.5 overflow-y-auto">
+                {offlineLog.slice(0, 12).map((o) => (
+                  <li key={o.id} className="text-[0.72rem] leading-snug">
+                    <span className="text-ink/80">{o.label}</span>
+                    <span className="mt-0.5 block text-[0.62rem] text-ink/35">
+                      {formatOfflineWhen(o.at)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {lastMoves.length > 0 ? (
+            <div className="mt-3 border-t border-ink/8 pt-2.5">
+              <p className="text-[0.62rem] font-medium uppercase tracking-[0.14em] text-ink/35">
+                No snapshot actual
+              </p>
+              <ul className="mt-1.5 space-y-1">
+                {lastMoves.map((m) => (
+                  <li key={m.id} className="flex justify-between gap-2 text-[0.72rem]">
+                    <span className="truncate text-ink/70">
+                      {KIND_LABEL[m.kind] ?? m.kind}
+                    </span>
+                    <span className="num shrink-0 text-ink/55">
+                      {m.amount.toLocaleString("pt-PT")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <div className="mt-3 flex flex-wrap gap-2 border-t border-ink/8 pt-2.5">
+            <button
+              type="button"
+              className="min-h-8 rounded-full bg-ink px-3 text-[0.7rem] text-[rgb(var(--paper))]"
+              onClick={() => void pushNow()}
+            >
+              Forçar sync
+            </button>
+            <button
+              type="button"
+              className="min-h-8 px-2 text-[0.7rem] text-ink/45 hover:text-ink"
+              onClick={() => downloadJson()}
+            >
+              Exportar JSON
+            </button>
+          </div>
+          {syncError ? <p className="mt-2 text-[0.68rem] text-rust">{syncError}</p> : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

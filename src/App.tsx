@@ -26,6 +26,7 @@ import { Eu } from "./pages/Eu";
 import { Definicao } from "./pages/Definicao";
 import { Orcamento } from "./pages/Orcamento";
 import { Contas } from "./pages/Contas";
+import { Bancos } from "./pages/Bancos";
 import { Cw } from "./pages/Cw";
 import { Rove } from "./pages/Rove";
 import { Analytics } from "./pages/Analytics";
@@ -98,6 +99,7 @@ function ProtectedApp() {
                   <Route path="/definicao" element={<Definicao />} />
                   <Route path="/orcamento" element={<Orcamento />} />
                   <Route path="/contas" element={<Contas />} />
+                  <Route path="/bancos" element={<Bancos />} />
                   <Route path="/pds" element={<Cw />} />
                   <Route path="/plural" element={<Rove />} />
                   <Route path="/picasso" element={<Empresa entity="picasso" />} />

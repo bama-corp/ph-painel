@@ -448,7 +448,7 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
                         }`}
                       >
                         {leg.role === "entra" ? "+" : "−"}
-                        {kz(impact.amount)}
+                        {kz(impact.amount!)}
                       </span>
                     </div>
                     <p className="move-impact__path num">

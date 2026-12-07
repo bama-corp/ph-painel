@@ -173,6 +173,7 @@ const STATIC_NAV_PREFIX = [
   { to: "/definicao", label: "Definição" },
   { to: "/orcamento", label: "Orçamento" },
   { to: "/contas", label: "Contas" },
+  { to: "/bancos", label: "Bancos" },
 ] as const;
 
 const STATIC_NAV_SUFFIX = [

@@ -26,6 +26,7 @@ const TABS = [
         "/definicao",
         "/orcamento",
         "/contas",
+        "/bancos",
         "/pds",
         "/plural",
         "/picasso",

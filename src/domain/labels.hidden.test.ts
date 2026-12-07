@@ -26,12 +26,13 @@ describe("empresas ocultas (UI)", () => {
     expect(visibleCompanies(s)).toEqual([]);
   });
 
-  it("navLinksFor omite paths de empresas ocultas e mantém Eu/Contas", () => {
+  it("navLinksFor omite paths de empresas ocultas e mantém Eu/Contas/Bancos", () => {
     const s = { ...seedState(), hiddenCompanyIds: ["picasso", "ph"] };
     const links = navLinksFor(s);
     const tos = links.map((l) => l.to);
     expect(tos).toContain("/eu");
     expect(tos).toContain("/contas");
+    expect(tos).toContain("/bancos");
     expect(tos).toContain("/pds");
     expect(tos).toContain("/plural");
     expect(tos).not.toContain("/picasso");
