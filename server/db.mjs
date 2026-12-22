@@ -167,7 +167,19 @@ export async function ensureTasksSchema(sql) {
 const TASK_ENTITIES = new Set(["pessoal", "cw", "rove", "picasso", "ph"]);
 const TASK_QUADRANTS = new Set(["", "fazer", "agendar", "delegar", "eliminar"]);
 const TASK_DAY_BLOCKS = new Set(["", "manha", "tarde", "noite"]);
-const TASK_AREAS = new Set(["", "tecnologia", "negocios", "financas", "projeto", "revisao"]);
+const TASK_AREAS = new Set([
+  "",
+  "academico",
+  "tecnologia",
+  "profissional",
+  "negocios",
+  "financas",
+  "projeto",
+  "saude",
+  "espiritualidade",
+  "pessoal",
+  "revisao",
+]);
 
 /** @returns {{ ok: true, task: object } | { ok: false, error: string }} */
 export function validateTaskInput(raw, { requireId = true } = {}) {

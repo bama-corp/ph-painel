@@ -6,8 +6,10 @@ import type { EntityId } from "./types";
 import {
   createSubtask,
   type Task,
+  type TaskDayBlock,
   type TaskStatus,
 } from "./tasks";
+import { answerTasksJarvis } from "./tasksJarvis";
 
 export type TasksAssistDraft = {
   entityId: EntityId;
@@ -24,6 +26,11 @@ export type TasksAssistAction =
   | { type: "toggleFocus"; id: string; title: string }
   | { type: "setDue"; id: string; due: string; title: string }
   | { type: "addSubtask"; id: string; subtaskTitle: string; parentTitle: string }
+  | {
+      type: "batch";
+      patches: { id: string; focusToday?: boolean; dayBlock?: TaskDayBlock; due?: string }[];
+      label: string;
+    }
   | { type: "unknown"; reason: string };
 
 export type TasksAssistProposal = {
@@ -170,7 +177,7 @@ function infoToday(tasks: Task[]) {
     parts.push("", "ATRASADAS", listLines(overdue, 8));
   }
   if (!focus.length && !due.length && !overdue.length) {
-    parts.push("", "Nada marcado para hoje. Esclarece a inbox ou escolhe até 3 «Hoje».");
+    parts.push("", "Nada marcado para hoje. Esclarece a inbox ou escolhe 1 «Hoje» (TCC).");
   }
   return parts.join("\n");
 }
@@ -280,6 +287,8 @@ export function tasksAssistActionLabel(a: TasksAssistAction): string {
       return "Prazo";
     case "addSubtask":
       return "Subtarefa";
+    case "batch":
+      return a.label;
     default:
       return "—";
   }
@@ -304,6 +313,30 @@ export function interpretTasksChat(
   }
   if (pending && /^(nao|não|cancela|cancelar|ignora|ignorar|descarta|passa)$/i.test(trimmed)) {
     return { type: "skip" };
+  }
+
+  const jarvis = answerTasksJarvis(trimmed, tasks);
+  if (jarvis) {
+    if (jarvis.topic === "dia" && jarvis.plan && jarvis.plan.patches.length) {
+      return {
+        type: "fresh",
+        proposal: proposal({
+          summary: "Plano de execução do dia",
+          detail: jarvis.plan.text,
+          confidence: "high",
+          action: {
+            type: "batch",
+            label: "Plano do dia",
+            patches: jarvis.plan.patches.map((p) => ({
+              id: p.id,
+              focusToday: p.focusToday,
+              dayBlock: p.dayBlock,
+            })),
+          },
+        }),
+      };
+    }
+    return { type: "info", text: jarvis.text };
   }
 
   // —— Info ——
@@ -432,7 +465,7 @@ export function interpretTasksChat(
     return resolveTaskTurn(q, tasks, opts.entityHint, (t) =>
       proposal({
         summary: t.focusToday ? `Tirar «Hoje» de «${t.title}»` : `Marcar «${t.title}» como Hoje`,
-        detail: `${entityLabel(t.entityId)} · máx. 3 prioridades do dia`,
+        detail: `${entityLabel(t.entityId)} · 1 prioridade do dia`,
         confidence: "high",
         action: { type: "toggleFocus", id: t.id, title: t.title },
       }),
@@ -465,7 +498,7 @@ export function interpretTasksChat(
   return {
     type: "unknown",
     text:
-      "Tenta: «o que tenho hoje», «atrasadas», «inbox», «adiciona tarefa … na PDS», «marca X como feita», «foca X», «prazo amanhã para X», «subtarefa Y em X».",
+      "Tenta: «briefing», «o que devo fazer primeiro», «organiza o meu dia», «o que tenho hoje», «adiciona tarefa …», «marca X como feita».",
   };
 }
 

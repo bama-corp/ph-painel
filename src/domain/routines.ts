@@ -116,6 +116,7 @@ export function touchRoutine(r: Routine): Routine {
 }
 
 export function createRoutine(draft: {
+  id?: string;
   entityId: EntityId;
   title: string;
   note?: string;
@@ -129,7 +130,7 @@ export function createRoutine(draft: {
   area?: TaskArea;
 }): Routine {
   return {
-    id: uid(),
+    id: (draft.id ?? "").trim() || uid(),
     entityId: draft.entityId,
     title: draft.title.trim(),
     note: (draft.note ?? "").trim(),

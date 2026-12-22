@@ -23,10 +23,15 @@ export type TaskDayBlock = "" | "manha" | "tarde" | "noite";
 /** Área da rotina semanal — o que fazes em cada dia */
 export type TaskArea =
   | ""
+  | "academico"
   | "tecnologia"
+  | "profissional"
   | "negocios"
   | "financas"
   | "projeto"
+  | "saude"
+  | "espiritualidade"
+  | "pessoal"
   | "revisao";
 
 export type TaskSubtask = {
@@ -42,7 +47,7 @@ export type Task = {
   note: string;
   status: TaskStatus;
   quadrant: TaskQuadrant;
-  /** Uma das ≤3 prioridades do dia */
+  /** Prioridade do dia (máx. 1 no regime TCC 90 dias) */
   focusToday: boolean;
   at: string;
   due: string;
@@ -110,18 +115,28 @@ export function bundleLabel(bundle: string): string {
 }
 
 export const TASK_AREA_LABEL: Record<Exclude<TaskArea, "">, string> = {
+  academico: "Académico",
   tecnologia: "Tecnologia",
+  profissional: "Profissional",
   negocios: "Negócios",
-  financas: "Finanças",
+  financas: "Financeiro",
   projeto: "Projeto",
+  saude: "Saúde",
+  espiritualidade: "Espiritualidade",
+  pessoal: "Pessoal",
   revisao: "Revisão",
 };
 
 export const TASK_AREAS: Exclude<TaskArea, "">[] = [
+  "academico",
   "tecnologia",
+  "profissional",
   "negocios",
   "financas",
   "projeto",
+  "saude",
+  "espiritualidade",
+  "pessoal",
   "revisao",
 ];
 
@@ -131,33 +146,61 @@ export function areaLabel(area: TaskArea): string {
 }
 
 export function normalizeArea(raw: unknown): TaskArea {
-  if (
-    raw === "tecnologia" ||
-    raw === "negocios" ||
-    raw === "financas" ||
-    raw === "projeto" ||
-    raw === "revisao"
-  ) {
-    return raw;
-  }
+  if (typeof raw !== "string") return "";
+  if ((TASK_AREAS as string[]).includes(raw)) return raw as Exclude<TaskArea, "">;
   return "";
 }
 
 /**
- * Foco da rotina semanal (0=seg … 6=dom).
- * Seg/Ter/Qui tech · Qua negócios · Sex projeto · Sáb projeto+negócio · Dom revisão.
+ * Foco 90 dias · TCC no centro (0=seg … 6=dom).
+ * Uma prioridade principal por dia; o resto é secundário.
  */
 export const WEEKDAY_AREA_FOCUS: Record<
   0 | 1 | 2 | 3 | 4 | 5 | 6,
-  { areas: Exclude<TaskArea, "">[]; hours: string; label: string }
+  { areas: Exclude<TaskArea, "">[]; hours: string; label: string; primary: Exclude<TaskArea, ""> }
 > = {
-  0: { areas: ["tecnologia"], hours: "2h", label: "Tecnologia" },
-  1: { areas: ["tecnologia"], hours: "2h", label: "Tecnologia" },
-  2: { areas: ["negocios"], hours: "2h", label: "Negócios + vendas" },
-  3: { areas: ["tecnologia"], hours: "2h", label: "Tecnologia" },
-  4: { areas: ["projeto"], hours: "2h", label: "Projeto" },
-  5: { areas: ["projeto", "negocios"], hours: "3–4h", label: "Projeto + negócio" },
-  6: { areas: ["revisao"], hours: "30–60 min", label: "Revisão" },
+  0: {
+    areas: ["academico", "tecnologia", "profissional", "negocios", "saude", "espiritualidade"],
+    hours: "5h30",
+    label: "TCC + tecnologia",
+    primary: "academico",
+  },
+  1: {
+    areas: ["academico", "tecnologia", "profissional", "espiritualidade"],
+    hours: "5h30",
+    label: "TCC + tecnologia",
+    primary: "academico",
+  },
+  2: {
+    areas: ["academico", "espiritualidade"],
+    hours: "8h",
+    label: "ISPTEC + TCC",
+    primary: "academico",
+  },
+  3: {
+    areas: ["academico", "tecnologia", "profissional", "espiritualidade"],
+    hours: "5h30",
+    label: "TCC + gestão + tech",
+    primary: "academico",
+  },
+  4: {
+    areas: ["academico", "profissional", "negocios", "financas", "saude", "espiritualidade"],
+    hours: "5h30",
+    label: "TCC + finanças + negócios",
+    primary: "academico",
+  },
+  5: {
+    areas: ["academico", "negocios", "espiritualidade"],
+    hours: "2h",
+    label: "TCC + Escuteiros",
+    primary: "academico",
+  },
+  6: {
+    areas: ["revisao", "espiritualidade", "pessoal", "saude", "academico"],
+    hours: "1h",
+    label: "Espiritualidade + recuperação",
+    primary: "revisao",
+  },
 };
 
 export const TASKS_STORAGE_KEY = "ph-tarefas-v2";
@@ -489,13 +532,10 @@ export function areasOpenCount(
   tasks: Task[],
   entityId: EntityId,
 ): Record<Exclude<TaskArea, "">, number> {
-  const out: Record<Exclude<TaskArea, "">, number> = {
-    tecnologia: 0,
-    negocios: 0,
-    financas: 0,
-    projeto: 0,
-    revisao: 0,
-  };
+  const out = Object.fromEntries(TASK_AREAS.map((a) => [a, 0])) as Record<
+    Exclude<TaskArea, "">,
+    number
+  >;
   for (const t of tasksOf(tasks, entityId)) {
     if (t.status === "feita" || !t.area) continue;
     out[t.area] += 1;
@@ -530,7 +570,8 @@ export function focusTodayCount(tasks: Task[], entityId: EntityId) {
   return tasksOf(tasks, entityId).filter((t) => t.focusToday && t.status !== "feita").length;
 }
 
-export const MAX_FOCUS_TODAY = 3;
+/** 90 dias TCC: uma prioridade principal por dia. */
+export const MAX_FOCUS_TODAY = 1;
 
 /** Limite WIP na coluna Executar (Kanban). */
 export const WIP_EXECUTAR_LIMIT = 3;

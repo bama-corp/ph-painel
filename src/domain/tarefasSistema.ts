@@ -79,7 +79,7 @@ export const COMO_ESCOLHER: { quando: string; metodo: string }[] = [
 
 export const SISTEMA_PASSOS: string[] = [
   "Abre Revisão: faz já o que for ≤2 min; o resto esclarece.",
-  "Marca até 3 «Hoje» (as de maior impacto).",
+  "Marca 1 prioridade do dia (TCC — entrega concreta).",
   "Na vista Dia, encaixa manhã / tarde / noite.",
   "No Calendário, confirma ou arrasta os prazos.",
   "Na Matriz, coloca no quadrante Eisenhower.",

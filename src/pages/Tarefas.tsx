@@ -82,13 +82,26 @@ const DAY_BLOCK_OPTIONS: SelectOption<TaskDayBlock>[] = [
   { value: "noite", label: "Noite", tone: "moss" },
 ];
 
+const AREA_TONE: Record<Exclude<TaskArea, "">, SelectOption<TaskArea>["tone"]> = {
+  academico: "pine",
+  tecnologia: "moss",
+  profissional: "soft",
+  negocios: "copper",
+  financas: "copper",
+  projeto: "ink",
+  saude: "rust",
+  espiritualidade: "copper",
+  pessoal: "soft",
+  revisao: "soft",
+};
+
 const AREA_OPTIONS: SelectOption<TaskArea>[] = [
   { value: "", label: "— Área", tone: "soft" },
-  { value: "tecnologia", label: "Tecnologia", tone: "pine" },
-  { value: "negocios", label: "Negócios", tone: "copper" },
-  { value: "financas", label: "Finanças", tone: "moss" },
-  { value: "projeto", label: "Projeto", tone: "ink" },
-  { value: "revisao", label: "Revisão", tone: "soft" },
+  ...TASK_AREAS.map((a) => ({
+    value: a,
+    label: TASK_AREA_LABEL[a],
+    tone: AREA_TONE[a],
+  })),
 ];
 
 type AreaFilter = "" | "hoje" | Exclude<TaskArea, "">;
@@ -561,7 +574,7 @@ export function Tarefas() {
               onChange={(e) => setFocus(e.target.checked)}
               className="accent-[rgb(var(--pine))]"
             />
-            Prioridade do dia (máx. {MAX_FOCUS_TODAY})
+            Prioridade do dia (1 · TCC)
           </label>
           {err ? <p className="text-sm text-rust">{err}</p> : null}
           <button type="submit" className="btn-solid" disabled={!title.trim()}>
@@ -581,7 +594,7 @@ export function Tarefas() {
                 Ritual do dia
               </p>
               <p className="mt-2 max-w-xl text-sm text-ink/55">
-                Inbox → Hoje (≤{MAX_FOCUS_TODAY}) → prazos da semana → fecho. Semana{" "}
+                Inbox → 1 «Hoje» (TCC) → prazos da semana → fecho. Semana{" "}
                 {formatWeekLabel(review.weekStart, review.weekEnd)}.
               </p>
             </div>
@@ -767,7 +780,7 @@ export function Tarefas() {
               <div>
                 <p className="eyebrow flex items-center gap-2">
                   <Mark tone="pine" />
-                  Revisão semanal · GTD
+                  Revisão semanal · 90 dias
                 </p>
                 <p className="mt-2 max-w-xl text-sm text-ink/55">
                   Semana {formatWeekLabel(review.weekStart, review.weekEnd)}. Checklist rápida —

@@ -2,7 +2,7 @@
 
 Documento técnico para implementação. Português de Portugal. Não substitui o código: descreve o alvo, o que já existe, e o que falta.
 
-**Filosofia:** o painel não deve dar mais tarefas; deve ajudar a **executar as que importam**.
+**Filosofia:** Auto · Execução (JARVIS de tarefas). Não dá mais trabalho — diz o que fazer agora, porquê (urgência ≠ importância), e só grava com confirmação. O financeiro já é JARVIS de caixa; este é o de execução.
 
 **Invariantes (não negociáveis):**
 

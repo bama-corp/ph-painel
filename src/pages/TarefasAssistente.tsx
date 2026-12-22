@@ -8,7 +8,9 @@ import {
   type TasksClarifyOption,
 } from "../domain/tasksAssist";
 import { entityFromTasksPath } from "../domain/tasks";
+import { formatTasksBriefing } from "../domain/tasksJarvis";
 import { useTasks } from "../domain/tasksStore";
+import { AssistRichText } from "../ui/AssistRichText";
 import { Mark } from "../ui/Page";
 
 type MsgKind = "welcome" | "info" | "proposal" | "clarify" | "status" | "user";
@@ -27,12 +29,14 @@ type ChatMsg = {
 };
 
 const WELCOME =
-  "Tarefas do dia, inbox ou cria/conclui — eu proponho, tu confirmas.";
+  "Sou o **Auto** — monitorizo a tua execução (pessoal e empresas). Distingo urgência de importância. Nunca crio, fecho ou mudo prazos sem a tua confirmação.";
 
 const CHIPS = [
+  "Briefing",
+  "O que devo fazer primeiro?",
+  "Organiza o meu dia",
+  "Tenho tempo para mais?",
   "O que tenho hoje?",
-  "Atrasadas",
-  "Inbox",
   "Adiciona tarefa ",
 ] as const;
 
@@ -41,6 +45,9 @@ function uid() {
 }
 
 function infoReply(text: string): ChatMsg {
+  if (text.includes("## ")) {
+    return { id: uid(), role: "assistant", kind: "info", text, body: text };
+  }
   const parts = text.split(/\n\n+/).map((p) => p.trim()).filter(Boolean);
   if (parts.length >= 2) {
     return {
@@ -140,7 +147,7 @@ function entityHintFromPath(pathname: string) {
 
 export function TarefasAssistenteFab() {
   const { pathname } = useLocation();
-  const { tasks, add, setStatus, toggleFocusToday, update } = useTasks();
+  const { tasks, syncStatus, add, setStatus, toggleFocusToday, update } = useTasks();
   const entityHint = entityHintFromPath(pathname);
 
   const [open, setOpen] = useState(false);
@@ -156,6 +163,16 @@ export function TarefasAssistenteFab() {
     if (!open) return;
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [msgs, open]);
+
+  useEffect(() => {
+    if (!open || syncStatus === "loading") return;
+    setMsgs((list) => {
+      if (list.some((m) => m.role === "user")) return list;
+      const welcome = list.find((m) => m.kind === "welcome") ?? list[0];
+      if (!welcome) return list;
+      return [welcome, infoReply(formatTasksBriefing(tasks))];
+    });
+  }, [open, syncStatus, tasks]);
 
   /** Mobile: altura do sheet = visualViewport (teclado). */
   useEffect(() => {
@@ -269,6 +286,22 @@ export function TarefasAssistenteFab() {
       if (!t) return { ok: false, reason: "Tarefa em falta." };
       const next = withNewSubtask(t, a.subtaskTitle);
       return update(a.id, { subtasks: next.subtasks });
+    }
+    if (a.type === "batch") {
+      const ordered = [...a.patches].sort((x, y) => {
+        const xf = x.focusToday === false ? 0 : x.focusToday === true ? 2 : 1;
+        const yf = y.focusToday === false ? 0 : y.focusToday === true ? 2 : 1;
+        return xf - yf;
+      });
+      for (const p of ordered) {
+        const r = update(p.id, {
+          ...(p.focusToday !== undefined ? { focusToday: p.focusToday } : {}),
+          ...(p.dayBlock !== undefined ? { dayBlock: p.dayBlock } : {}),
+          ...(p.due !== undefined ? { due: p.due } : {}),
+        });
+        if (!r.ok) return r;
+      }
+      return { ok: true };
     }
     return { ok: false, reason: a.reason || "Acção desconhecida." };
   }
@@ -445,9 +478,9 @@ export function TarefasAssistenteFab() {
               <Mark tone={pending ? "copper" : "pine"} />
               <div className="min-w-0 flex-1">
                 <p className="font-display text-[1.1rem] font-semibold tracking-tight text-ink sm:text-[1.05rem]">
-                  Assistente · Tarefas
+                  Auto · Execução
                 </p>
-                <p className="text-[0.65rem] text-ink/40">Propõe · tu confirmas</p>
+                <p className="text-[0.65rem] text-ink/40">JARVIS de tarefas · tu confirmas</p>
               </div>
               <button
                 type="button"
@@ -497,7 +530,7 @@ export function TarefasAssistenteFab() {
                   placeholder={
                     pending
                       ? "sim · não · ou outra frase…"
-                      : "O que tenho hoje? · adiciona tarefa…"
+                      : "Briefing · organiza o meu dia · adiciona…"
                   }
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
@@ -583,10 +616,10 @@ function MessageBubble({
       : msg.kind === "clarify"
         ? "Clarificar"
         : msg.kind === "welcome"
-          ? "Olá"
+          ? "Auto"
           : msg.kind === "info"
-            ? "Resposta"
-            : "Assistente";
+            ? "Briefing"
+            : "Auto";
 
   if (msg.kind === "proposal" && msg.proposal && msg.status === "pending") {
     return (
@@ -602,9 +635,13 @@ function MessageBubble({
           <p className="font-display text-[1rem] font-semibold tracking-tight text-ink">
             {msg.proposal.summary}
           </p>
-          <p className="mt-1.5 whitespace-pre-wrap text-[0.78rem] leading-relaxed text-ink/55">
-            {msg.proposal.detail}
-          </p>
+          <div className="mt-1.5 text-[0.78rem] leading-relaxed text-ink/55">
+            {msg.proposal.detail.includes("## ") ? (
+              <AssistRichText text={msg.proposal.detail} />
+            ) : (
+              <p className="whitespace-pre-wrap">{msg.proposal.detail}</p>
+            )}
+          </div>
           {msg.failReason ? (
             <p className="mt-2 text-[0.72rem] leading-snug text-rust">{msg.failReason}</p>
           ) : null}
@@ -671,14 +708,18 @@ function MessageBubble({
             <Mark tone={markTone} />
             {label}
           </p>
-          {msg.title ? (
+          {msg.title && !msg.text.includes("## ") ? (
             <p className="font-display text-[1.05rem] font-semibold tracking-tight text-ink">
               {msg.title}
             </p>
           ) : null}
-          <p className="mt-1.5 whitespace-pre-wrap text-[0.85rem] leading-relaxed text-ink/65">
-            {msg.body ?? msg.text}
-          </p>
+          <div className="mt-1.5 text-[0.85rem] leading-relaxed text-ink/65">
+            {(msg.body ?? msg.text).includes("## ") ? (
+              <AssistRichText text={msg.body ?? msg.text} />
+            ) : (
+              <p className="whitespace-pre-wrap">{msg.body ?? msg.text}</p>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -691,7 +732,11 @@ function MessageBubble({
           <Mark tone={markTone} />
           {label}
         </p>
-        <p className="whitespace-pre-wrap text-[0.85rem] leading-relaxed text-ink/70">{msg.text}</p>
+        {msg.text.includes("**") || msg.text.includes("## ") ? (
+          <AssistRichText text={msg.text} />
+        ) : (
+          <p className="whitespace-pre-wrap text-[0.85rem] leading-relaxed text-ink/70">{msg.text}</p>
+        )}
       </div>
     </div>
   );

@@ -17,6 +17,7 @@ import {
   type Weekday,
 } from "../domain/routines";
 import { useRoutines } from "../domain/routinesStore";
+import { LIFE_ROUTINE_RULES, TCC_90_PHASES } from "../domain/lifeRoutine";
 import {
   DAY_BLOCK_LABEL,
   TASK_AREA_LABEL,
@@ -56,11 +57,11 @@ const TIMEBOX_OPTIONS: SelectOption<string>[] = TIMEBOX_PRESETS.map((m) => ({
 
 const AREA_OPTIONS: SelectOption<TaskArea>[] = [
   { value: "", label: "— Área", tone: "soft" },
-  { value: "tecnologia", label: "Tecnologia", tone: "pine" },
-  { value: "negocios", label: "Negócios", tone: "copper" },
-  { value: "financas", label: "Finanças", tone: "moss" },
-  { value: "projeto", label: "Projeto", tone: "ink" },
-  { value: "revisao", label: "Revisão", tone: "soft" },
+  ...Object.entries(TASK_AREA_LABEL).map(([value, label]) => ({
+    value: value as TaskArea,
+    label,
+    tone: "pine" as const,
+  })),
 ];
 
 const DAY_BLOCKS: { id: Exclude<TaskDayBlock, "">; label: string }[] = [
@@ -435,7 +436,7 @@ export function TarefasRotina() {
   return (
     <div className="page">
       <PageHeader title="Rotina" mark="pine">
-        Semana por áreas: tech · negócios · projeto · revisão.{" "}
+        90 dias: o TCC é o centro da semana. Uma prioridade por dia; o resto encaixa à volta.{" "}
         <Link to="/tarefas" className="border-b border-ink/25 pb-px hover:border-ink">
           Minhas
         </Link>
@@ -450,6 +451,12 @@ export function TarefasRotina() {
           <span className="text-ink">{todayFocus.label}</span>
           {" · "}
           <span className="num text-ink/55">{todayFocus.hours}</span>
+          {" · prioridade "}
+          <span className="text-ink">{todayFocus.primary}</span>
+        </p>
+        <p className="mt-2 max-w-2xl text-[0.8rem] leading-relaxed text-ink/50">
+          Primeiro concluir. Depois expandir. Sono 22:00–05:00. Quarta é ISPTEC — sem negócios nem
+          programação extra. Domingo não é um segundo sábado.
         </p>
       </div>
 
@@ -776,6 +783,31 @@ export function TarefasRotina() {
             dias de uma vez.
           </p>
         )}
+      </section>
+
+      <Sep />
+
+      <section>
+        <div className="section-head">
+          <Mark />
+          <h2 className="section-title">Regras · 90 dias</h2>
+        </div>
+        <ul className="mt-4 max-w-2xl">
+          {LIFE_ROUTINE_RULES.map((rule) => (
+            <li key={rule} className="border-b border-ink/[0.07] py-2.5 text-sm text-ink/65">
+              {rule}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-6 text-[0.65rem] uppercase tracking-[0.12em] text-ink/35">TCC em 90 dias</p>
+        <ul className="mt-3 grid gap-4 sm:grid-cols-3">
+          {TCC_90_PHASES.map((p) => (
+            <li key={p.id} className="border-t border-ink/10 pt-3">
+              <p className="font-display text-[0.95rem] tracking-tight">{p.label}</p>
+              <p className="mt-2 text-[0.8rem] leading-relaxed text-ink/50">{p.items.join(" · ")}</p>
+            </li>
+          ))}
+        </ul>
       </section>
     </div>
   );

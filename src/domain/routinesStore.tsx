@@ -10,6 +10,11 @@ import {
 } from "react";
 import type { EntityId } from "./types";
 import {
+  applyLifeRoutineSeed,
+  lifeRoutineSeedPending,
+  markLifeRoutineSeeded,
+} from "./lifeRoutine";
+import {
   createRoutine,
   isoWeekday,
   normalizeStartsAt,
@@ -114,7 +119,10 @@ function alreadySpawnedToday(tasks: { routineId: string; due: string; at: string
 
 export function RoutinesProvider({ children }: { children: ReactNode }) {
   const { tasks, add: addTask, syncStatus: tasksSync } = useTasks();
-  const [routines, setRoutines] = useState<Routine[]>(() => loadRoutines());
+  const [routines, setRoutines] = useState<Routine[]>(() => {
+    const loaded = loadRoutines();
+    return lifeRoutineSeedPending() ? applyLifeRoutineSeed(loaded) : loaded;
+  });
   const [syncStatus, setSyncStatus] = useState<RoutinesSyncStatus>("loading");
   const [syncError, setSyncError] = useState("");
   const routinesRef = useRef(routines);
@@ -230,6 +238,14 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       const remote = await fetchRemoteRoutines();
       if (cancelled) return;
       if (!remote.ok) {
+        if (lifeRoutineSeedPending()) {
+          const seeded = applyLifeRoutineSeed(loadRoutines());
+          markLifeRoutineSeeded();
+          persist(
+            seeded,
+            seeded.filter((r) => r.id.startsWith("lr-tcc90-")).map((r) => r.id),
+          );
+        }
         if (remote.missingConfig) {
           missingConfig.current = true;
           setSyncStatus("local");
@@ -240,8 +256,17 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
         setSyncError(remote.reason);
         return;
       }
-      const merged = mergeRoutines(loadRoutines(), remote.routines);
-      persistLocal(merged);
+      let merged = mergeRoutines(loadRoutines(), remote.routines);
+      if (lifeRoutineSeedPending()) {
+        merged = applyLifeRoutineSeed(merged);
+        markLifeRoutineSeeded();
+        persist(
+          merged,
+          merged.filter((r) => r.id.startsWith("lr-tcc90-")).map((r) => r.id),
+        );
+      } else {
+        persistLocal(merged);
+      }
       setSyncStatus("synced");
       setSyncError("");
       if (dirtyRef.current.size > 0 || pendingDeleteRef.current.size > 0) {
@@ -253,7 +278,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       if (flushTimer.current) clearTimeout(flushTimer.current);
       if (retryTimer.current) clearTimeout(retryTimer.current);
     };
-  }, [persistLocal, scheduleFlush]);
+  }, [persist, persistLocal, scheduleFlush]);
 
   const pushNow = useCallback(async () => {
     if (missingConfig.current) return;

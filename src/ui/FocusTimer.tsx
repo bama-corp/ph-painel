@@ -106,7 +106,7 @@ export function FocusTimer({ focusTasks }: Props) {
         </ul>
       ) : (
         <p className="mt-4 text-sm text-ink/40">
-          Marca até 3 «Hoje» (80/20 do dia) para focares aqui.
+          Marca 1 «Hoje» — a entrega do TCC — para focares aqui.
         </p>
       )}
 

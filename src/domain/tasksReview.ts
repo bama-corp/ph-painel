@@ -1,4 +1,5 @@
 import type { EntityId } from "./types";
+import { buildTcc90WeeklyChecks } from "./lifeRoutine";
 import {
   focusTodayCount,
   impactScore,
@@ -170,14 +171,14 @@ export function buildReviewSnapshot(tasks: Task[], entityId: EntityId, d = new D
     },
     {
       id: "hoje",
-      label: "Escolher até 3 «Hoje» (80/20)",
-      ok: focusN > 0 && focusN <= MAX_FOCUS_TODAY,
+      label: "Uma prioridade do dia (TCC)",
+      ok: focusN === 1,
       hint:
         focusN === 0
-          ? "Marca 1–3 pelo impacto (Eisenhower + prazo)."
+          ? "Marca 1 «Hoje» — a entrega concreta do TCC (ou o bloco ISPTEC à quarta)."
           : focusN > MAX_FOCUS_TODAY
-            ? `Acima do limite (${focusN}/${MAX_FOCUS_TODAY}).`
-            : `${focusN}/${MAX_FOCUS_TODAY} · ordenadas por impacto.`,
+            ? `Acima do limite (${focusN}/${MAX_FOCUS_TODAY}). Tira as secundárias do foco.`
+            : `${focusN}/${MAX_FOCUS_TODAY} · o resto é rotina, não «Hoje».`,
     },
     {
       id: "semana",
@@ -208,47 +209,50 @@ export function buildReviewSnapshot(tasks: Task[], entityId: EntityId, d = new D
     (t) => isOpenTask(t) && t.status !== "inbox" && !t.due,
   );
 
-  const weekly: WeeklyCheckItem[] = [
-    {
-      id: "inbox-clear",
-      label: "Inbox a zero",
-      ok: inbox.length === 0,
-      hint: inbox.length === 0 ? "Limpa." : `${inbox.length} ainda na caixa.`,
-    },
-    {
-      id: "overdue",
-      label: "Sem atrasos",
-      ok: overdue.length === 0,
-      hint: overdue.length === 0 ? "Em dia." : `${overdue.length} em atraso.`,
-    },
-    {
-      id: "stuck",
-      label: "Desbloquear Executar / Ajustar",
-      ok: stuck.length <= 3,
-      hint:
-        stuck.length === 0
-          ? "Nada preso."
-          : `${stuck.length} em Executar/Ajustar — avança ou devolve.`,
-    },
-    {
-      id: "calendar",
-      label: "Prazos da semana cobertos",
-      ok: dueWeek.length === 0 || dueWeek.every((t) => t.quadrant || t.focusToday),
-      hint:
-        dueWeek.length === 0
-          ? "Sem prazos esta semana."
-          : `${dueWeek.length} com prazo — confirma Eisenhower ou «Hoje».`,
-    },
-    {
-      id: "someday",
-      label: "Rever abertas sem prazo",
-      ok: noDue.length <= 5,
-      hint:
-        noDue.length === 0
-          ? "Todas com prazo ou inbox."
-          : `${noDue.length} sem prazo — elimina, delega ou agenda.`,
-    },
-  ];
+  const weekly: WeeklyCheckItem[] =
+    entityId === "pessoal"
+      ? buildTcc90WeeklyChecks(tasks, d)
+      : [
+          {
+            id: "inbox-clear",
+            label: "Inbox a zero",
+            ok: inbox.length === 0,
+            hint: inbox.length === 0 ? "Limpa." : `${inbox.length} ainda na caixa.`,
+          },
+          {
+            id: "overdue",
+            label: "Sem atrasos",
+            ok: overdue.length === 0,
+            hint: overdue.length === 0 ? "Em dia." : `${overdue.length} em atraso.`,
+          },
+          {
+            id: "stuck",
+            label: "Desbloquear Executar / Ajustar",
+            ok: stuck.length <= 3,
+            hint:
+              stuck.length === 0
+                ? "Nada preso."
+                : `${stuck.length} em Executar/Ajustar — avança ou devolve.`,
+          },
+          {
+            id: "calendar",
+            label: "Prazos da semana cobertos",
+            ok: dueWeek.length === 0 || dueWeek.every((t) => t.quadrant || t.focusToday),
+            hint:
+              dueWeek.length === 0
+                ? "Sem prazos esta semana."
+                : `${dueWeek.length} com prazo — confirma Eisenhower ou «Hoje».`,
+          },
+          {
+            id: "someday",
+            label: "Rever abertas sem prazo",
+            ok: noDue.length <= 5,
+            hint:
+              noDue.length === 0
+                ? "Todas com prazo ou inbox."
+                : `${noDue.length} sem prazo — elimina, delega ou agenda.`,
+          },
+        ];
 
   return {
     today,
