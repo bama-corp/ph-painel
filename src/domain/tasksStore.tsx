@@ -15,12 +15,15 @@ import {
   executarWipCount,
   focusTodayCount,
   isMockTaskId,
+  isPessoalPurgePending,
   loadTasks,
+  markPessoalPurged,
   MAX_FOCUS_TODAY,
   mergeTasks,
   normalizeSubtasks,
   saveTasks,
   stripMockTasks,
+  stripPessoalWorkTasks,
   touchTask,
   WIP_EXECUTAR_LIMIT,
   type Task,
@@ -112,9 +115,11 @@ function saveIdSet(key: string, set: Set<string>) {
 }
 
 export function TasksProvider({ children }: { children: ReactNode }) {
-  const [tasks, setTasks] = useState<Task[]>(
-    () => shiftOctoberTechTasks(stripMockTasks(loadTasks()).tasks).tasks,
-  );
+  const [tasks, setTasks] = useState<Task[]>(() => {
+    const stripped = stripMockTasks(loadTasks());
+    const pessoal = isPessoalPurgePending() ? stripPessoalWorkTasks(stripped.tasks) : stripped;
+    return shiftOctoberTechTasks(pessoal.tasks).tasks;
+  });
   const [syncStatus, setSyncStatus] = useState<TasksSyncStatus>("loading");
   const [syncError, setSyncError] = useState("");
   const tasksRef = useRef(tasks);
@@ -134,15 +139,25 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     saveTasks(next);
   }, []);
 
-  /** Tira mocks da lista e marca-os para apagar na BD remota. */
+  const queueDeletes = useCallback((removedIds: string[]) => {
+    if (!removedIds.length) return;
+    for (const id of removedIds) {
+      dirtyRef.current.delete(id);
+      pendingDeleteRef.current.add(id);
+    }
+    saveIdSet(DIRTY_KEY, dirtyRef.current);
+    saveIdSet(PENDING_DELETE_KEY, pendingDeleteRef.current);
+  }, []);
+
+  /** Tira mocks (e, uma vez, Minhas tarefas) e marca-os para apagar na BD remota. */
   const purgeMocks = useCallback((list: Task[]) => {
-    const { tasks: clean, removedIds } = stripMockTasks(list);
+    const mocks = stripMockTasks(list);
+    const pessoal = isPessoalPurgePending()
+      ? stripPessoalWorkTasks(mocks.tasks)
+      : { tasks: mocks.tasks, removedIds: [] as string[] };
+    const removedIds = [...mocks.removedIds, ...pessoal.removedIds];
     if (removedIds.length) {
-      for (const id of removedIds) {
-        dirtyRef.current.delete(id);
-        pendingDeleteRef.current.add(id);
-      }
-      // Também limpa qualquer mock antigo ainda na fila dirty
+      queueDeletes(removedIds);
       for (const id of [...dirtyRef.current]) {
         if (isMockTaskId(id)) {
           dirtyRef.current.delete(id);
@@ -152,8 +167,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       saveIdSet(DIRTY_KEY, dirtyRef.current);
       saveIdSet(PENDING_DELETE_KEY, pendingDeleteRef.current);
     }
-    return clean.filter((t) => !pendingDeleteRef.current.has(t.id));
-  }, []);
+    return pessoal.tasks.filter((t) => !pendingDeleteRef.current.has(t.id));
+  }, [queueDeletes]);
 
   const markDirty = useCallback((ids: string[]) => {
     for (const id of ids) {
@@ -294,12 +309,14 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           setSyncStatus("offline");
           setSyncError(r.reason);
         }
+        if (isPessoalPurgePending()) markPessoalPurged();
         // Mesmo offline: limpa mocks locais e tenta apagar na BD quando voltar
         if (pendingDeleteRef.current.size > 0 || localShift.changedIds.length > 0) scheduleFlush();
         return;
       }
       const merged = purgeMocks(mergeTasks(localShift.tasks, r.tasks, pendingDeleteRef.current));
       const mergedShift = shiftOctoberTechTasks(merged);
+      if (isPessoalPurgePending()) markPessoalPurged();
       persistLocal(mergedShift.tasks);
       if (mergedShift.changedIds.length) markDirty(mergedShift.changedIds);
       setSyncStatus("synced");

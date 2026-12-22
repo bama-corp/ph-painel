@@ -597,7 +597,39 @@ export function isMockTaskId(id: string) {
   return id.startsWith("mock-");
 }
 
+export function isPessoalWorkTask(task: Pick<Task, "entityId" | "bundle">) {
+  return task.entityId === "pessoal" && !isEventTask(task);
+}
+
 const MOCK_VER_KEY = "ph-tarefas-mock-ver";
+export const PESSOAL_PURGE_KEY = "ph-tarefas-purge-pessoal-v1";
+
+export function isPessoalPurgePending(): boolean {
+  try {
+    return localStorage.getItem(PESSOAL_PURGE_KEY) !== "1";
+  } catch {
+    return true;
+  }
+}
+
+export function markPessoalPurged() {
+  try {
+    localStorage.setItem(PESSOAL_PURGE_KEY, "1");
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Tira tarefas de «Minhas» (não eventos). Usar só enquanto a limpeza única não correu. */
+export function stripPessoalWorkTasks(tasks: Task[]): { tasks: Task[]; removedIds: string[] } {
+  const removedIds: string[] = [];
+  const next: Task[] = [];
+  for (const t of tasks) {
+    if (isPessoalWorkTask(t)) removedIds.push(t.id);
+    else next.push(t);
+  }
+  return { tasks: next, removedIds };
+}
 
 /** Remove tarefas demo (ids mock-*) e limpa a flag de seed no browser. */
 export function stripMockTasks(tasks: Task[]): { tasks: Task[]; removedIds: string[] } {
