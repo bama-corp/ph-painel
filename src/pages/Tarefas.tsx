@@ -88,6 +88,8 @@ const AREA_TONE: Record<Exclude<TaskArea, "">, SelectOption<TaskArea>["tone"]> =
   profissional: "soft",
   negocios: "copper",
   financas: "copper",
+  ingles: "pine",
+  ia: "moss",
   projeto: "ink",
   saude: "rust",
   espiritualidade: "copper",
@@ -574,7 +576,7 @@ export function Tarefas() {
               onChange={(e) => setFocus(e.target.checked)}
               className="accent-[rgb(var(--pine))]"
             />
-            Prioridade do dia (1 · TCC)
+            Prioridade do dia (1)
           </label>
           {err ? <p className="text-sm text-rust">{err}</p> : null}
           <button type="submit" className="btn-solid" disabled={!title.trim()}>
@@ -780,7 +782,7 @@ export function Tarefas() {
               <div>
                 <p className="eyebrow flex items-center gap-2">
                   <Mark tone="pine" />
-                  Revisão semanal · 90 dias
+                  Revisão semanal · quatro eixos
                 </p>
                 <p className="mt-2 max-w-xl text-sm text-ink/55">
                   Semana {formatWeekLabel(review.weekStart, review.weekEnd)}. Checklist rápida —

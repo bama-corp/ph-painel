@@ -11,8 +11,10 @@ import {
 import type { EntityId } from "./types";
 import {
   applyLifeRoutineSeed,
+  LIFE_ROUTINE_ID_PREFIX,
   lifeRoutineSeedPending,
   markLifeRoutineSeeded,
+  obsoleteLifeRoutineIds,
 } from "./lifeRoutine";
 import {
   createRoutine,
@@ -239,11 +241,13 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       if (!remote.ok) {
         if (lifeRoutineSeedPending()) {
-          const seeded = applyLifeRoutineSeed(loadRoutines());
+          const loaded = loadRoutines();
+          for (const id of obsoleteLifeRoutineIds(loaded)) markPendingDelete(id);
+          const seeded = applyLifeRoutineSeed(loaded);
           markLifeRoutineSeeded();
           persist(
             seeded,
-            seeded.filter((r) => r.id.startsWith("lr-tcc90-")).map((r) => r.id),
+            seeded.filter((r) => r.id.startsWith(LIFE_ROUTINE_ID_PREFIX)).map((r) => r.id),
           );
         }
         if (remote.missingConfig) {
@@ -258,11 +262,12 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       }
       let merged = mergeRoutines(loadRoutines(), remote.routines);
       if (lifeRoutineSeedPending()) {
+        for (const id of obsoleteLifeRoutineIds(merged)) markPendingDelete(id);
         merged = applyLifeRoutineSeed(merged);
         markLifeRoutineSeeded();
         persist(
           merged,
-          merged.filter((r) => r.id.startsWith("lr-tcc90-")).map((r) => r.id),
+          merged.filter((r) => r.id.startsWith(LIFE_ROUTINE_ID_PREFIX)).map((r) => r.id),
         );
       } else {
         persistLocal(merged);
@@ -278,7 +283,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       if (flushTimer.current) clearTimeout(flushTimer.current);
       if (retryTimer.current) clearTimeout(retryTimer.current);
     };
-  }, [persist, persistLocal, scheduleFlush]);
+  }, [markPendingDelete, persist, persistLocal, scheduleFlush]);
 
   const pushNow = useCallback(async () => {
     if (missingConfig.current) return;
@@ -388,6 +393,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
 
     for (const r of routines) {
       if (!r.active || r.weekday !== wd) continue;
+      if (r.spawn === false) continue;
       if (r.lastSpawnYmd === ymd) continue;
       if (alreadySpawnedToday(tasks, r.id, ymd)) {
         dirtySpawn.push(r.id);

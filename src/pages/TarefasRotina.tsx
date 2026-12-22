@@ -17,7 +17,7 @@ import {
   type Weekday,
 } from "../domain/routines";
 import { useRoutines } from "../domain/routinesStore";
-import { LIFE_ROUTINE_RULES, TCC_90_PHASES } from "../domain/lifeRoutine";
+import { LEARNING_AXES, LIFE_ROUTINE_RULES, TCC_90_PHASES } from "../domain/lifeRoutine";
 import {
   DAY_BLOCK_LABEL,
   TASK_AREA_LABEL,
@@ -436,7 +436,8 @@ export function TarefasRotina() {
   return (
     <div className="page">
       <PageHeader title="Rotina" mark="pine">
-        90 dias: o TCC é o centro da semana. Uma prioridade por dia; o resto encaixa à volta.{" "}
+        Quatro eixos: TCC, inglês, finanças e IA. Uma prioridade por dia; 15 h de aprendizagem por
+        semana.{" "}
         <Link to="/tarefas" className="border-b border-ink/25 pb-px hover:border-ink">
           Minhas
         </Link>
@@ -455,8 +456,8 @@ export function TarefasRotina() {
           <span className="text-ink">{todayFocus.primary}</span>
         </p>
         <p className="mt-2 max-w-2xl text-[0.8rem] leading-relaxed text-ink/50">
-          Primeiro concluir. Depois expandir. Sono 22:00–05:00. Quarta é ISPTEC — sem negócios nem
-          programação extra. Domingo não é um segundo sábado.
+          Manter 30 dias. Sono 22:00–05:00. Quarta é ISPTEC e recuperação à noite. Sem ensaios do
+          BT. A GSA já conta como prática tecnológica.
         </p>
       </div>
 
@@ -790,12 +791,28 @@ export function TarefasRotina() {
       <section>
         <div className="section-head">
           <Mark />
-          <h2 className="section-title">Regras · 90 dias</h2>
+          <h2 className="section-title">Regras · 30 dias</h2>
         </div>
         <ul className="mt-4 max-w-2xl">
           {LIFE_ROUTINE_RULES.map((rule) => (
             <li key={rule} className="border-b border-ink/[0.07] py-2.5 text-sm text-ink/65">
               {rule}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-6 text-[0.65rem] uppercase tracking-[0.12em] text-ink/35">
+          15 h · quatro eixos
+        </p>
+        <ul className="mt-3 grid gap-4 sm:grid-cols-2">
+          {LEARNING_AXES.map((a) => (
+            <li key={a.id} className="border-t border-ink/10 pt-3">
+              <p className="font-display text-[0.95rem] tracking-tight">
+                {a.label}{" "}
+                <span className="num text-[0.8rem] text-ink/45">
+                  {a.hours} h · {a.eixo}
+                </span>
+              </p>
+              <p className="mt-2 text-[0.8rem] leading-relaxed text-ink/50">{a.contents}</p>
             </li>
           ))}
         </ul>

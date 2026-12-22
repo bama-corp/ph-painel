@@ -87,6 +87,7 @@ export async function ensureTasksSchema(sql) {
     await sql`ALTER TABLE ph_routines ADD COLUMN IF NOT EXISTS area TEXT NOT NULL DEFAULT ''`;
     await sql`ALTER TABLE ph_routines ADD COLUMN IF NOT EXISTS starts_at TEXT NOT NULL DEFAULT ''`;
     await sql`ALTER TABLE ph_routines ADD COLUMN IF NOT EXISTS done_ymd TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE ph_routines ADD COLUMN IF NOT EXISTS spawn BOOLEAN NOT NULL DEFAULT true`;
     await sql`CREATE INDEX IF NOT EXISTS ph_routines_entity_idx ON ph_routines (entity_id)`;
     await sql`CREATE INDEX IF NOT EXISTS ph_routines_weekday_idx ON ph_routines (weekday)`;
 
@@ -174,6 +175,8 @@ const TASK_AREAS = new Set([
   "profissional",
   "negocios",
   "financas",
+  "ingles",
+  "ia",
   "projeto",
   "saude",
   "espiritualidade",
@@ -487,6 +490,7 @@ export function validateRoutineInput(raw, { requireId = true } = {}) {
       lastSpawnYmd: String(raw.lastSpawnYmd ?? raw.last_spawn_ymd ?? ""),
       doneYmd,
       area,
+      spawn: raw.spawn === undefined ? true : Boolean(raw.spawn),
     },
   };
 }
@@ -507,6 +511,7 @@ function rowToRoutine(row) {
     lastSpawnYmd: row.last_spawn_ymd ?? "",
     doneYmd: row.done_ymd ?? "",
     area: row.area ?? "",
+    spawn: row.spawn !== false,
     updatedAt:
       row.updated_at instanceof Date
         ? row.updated_at.toISOString()
@@ -517,7 +522,7 @@ function rowToRoutine(row) {
 export async function listRoutines(sql) {
   const rows = await sql`
     SELECT id, entity_id, title, note, weekday, starts_at, timebox_min, day_block,
-           focus_today, active, sort_order, last_spawn_ymd, done_ymd, area, updated_at
+           focus_today, active, sort_order, last_spawn_ymd, done_ymd, area, spawn, updated_at
     FROM ph_routines
     ORDER BY weekday ASC, sort_order ASC, title ASC, id ASC
   `;
@@ -531,7 +536,7 @@ export async function upsertRoutine(sql, raw) {
   const rows = await sql`
     INSERT INTO ph_routines (
       id, entity_id, title, note, weekday, starts_at, timebox_min, day_block,
-      focus_today, active, sort_order, last_spawn_ymd, done_ymd, area, updated_at
+      focus_today, active, sort_order, last_spawn_ymd, done_ymd, area, spawn, updated_at
     ) VALUES (
       ${r.id},
       ${r.entityId},
@@ -547,6 +552,7 @@ export async function upsertRoutine(sql, raw) {
       ${r.lastSpawnYmd},
       ${r.doneYmd || ""},
       ${r.area || ""},
+      ${r.spawn !== false},
       now()
     )
     ON CONFLICT (id) DO UPDATE SET
@@ -563,9 +569,10 @@ export async function upsertRoutine(sql, raw) {
       last_spawn_ymd = EXCLUDED.last_spawn_ymd,
       done_ymd = EXCLUDED.done_ymd,
       area = EXCLUDED.area,
+      spawn = EXCLUDED.spawn,
       updated_at = now()
     RETURNING id, entity_id, title, note, weekday, starts_at, timebox_min, day_block,
-              focus_today, active, sort_order, last_spawn_ymd, done_ymd, area, updated_at
+              focus_today, active, sort_order, last_spawn_ymd, done_ymd, area, spawn, updated_at
   `;
   return rowToRoutine(rows[0]);
 }

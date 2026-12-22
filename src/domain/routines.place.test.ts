@@ -24,6 +24,7 @@ function routine(partial: {
     lastSpawnYmd: "",
     doneYmd: "",
     area: "tecnologia",
+    spawn: true,
     updatedAt: "2026-10-01T00:00:00.000Z",
   };
 }

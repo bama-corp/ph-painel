@@ -22,6 +22,8 @@ export type Routine = {
   /** YYYY-MM-DD em que esta ocorrência foi dada como feita. Vazio = por fazer. */
   doneYmd: string;
   area: TaskArea;
+  /** false = aparece na grelha, não gera tarefa. */
+  spawn: boolean;
   updatedAt: string;
 };
 
@@ -128,6 +130,7 @@ export function createRoutine(draft: {
   active?: boolean;
   sortOrder?: number;
   area?: TaskArea;
+  spawn?: boolean;
 }): Routine {
   return {
     id: (draft.id ?? "").trim() || uid(),
@@ -144,6 +147,7 @@ export function createRoutine(draft: {
     lastSpawnYmd: "",
     doneYmd: "",
     area: normalizeArea(draft.area),
+    spawn: draft.spawn !== false,
     updatedAt: nowIso(),
   };
 }
@@ -177,6 +181,7 @@ export function coerceRoutine(x: unknown): Routine | null {
     lastSpawnYmd: String(r.lastSpawnYmd ?? r.last_spawn_ymd ?? ""),
     doneYmd: normalizeYmd(r.doneYmd ?? r.done_ymd),
     area: normalizeArea(r.area),
+    spawn: r.spawn !== false,
     updatedAt,
   };
 }

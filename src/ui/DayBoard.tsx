@@ -68,7 +68,7 @@ export function DayBoard({
             Vista do dia · time blocking
           </p>
           <p className="mt-2 max-w-xl text-sm text-ink/45">
-            Encaixa a prioridade do dia (TCC) em manhã (06–12), tarde (13–18) ou noite
+            Encaixa a prioridade do dia (TCC, inglês ou ISPTEC) em manhã (06–12), tarde (13–18) ou noite
             (19–21). Arrasta entre faixas. A barra mostra carga vs capacidade do bloco.
           </p>
         </div>

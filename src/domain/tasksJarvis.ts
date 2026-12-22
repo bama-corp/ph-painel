@@ -235,7 +235,7 @@ export function formatTasksBriefing(tasks: Task[], d = new Date()): string {
   const byEnt = countByEntity(open);
 
   return wrap({
-    situacao: `Briefing de execução · **${WEEKDAY_LABEL[wd]}** · **${focus.label}** (${focus.hours} TCC).\nPrioridade do dia: **${focus.primary}**. Abertas **${open.length}** · atrasadas **${overdue.length}** · foco **${foco.length}/${MAX_FOCUS_TODAY}**.`,
+    situacao: `Briefing de execução · **${WEEKDAY_LABEL[wd]}** · **${focus.label}** (${focus.hours}).\nPrioridade do dia: **${focus.primary}**. Abertas **${open.length}** · atrasadas **${overdue.length}** · foco **${foco.length}/${MAX_FOCUS_TODAY}**.`,
     visual: [
       table([
         ["Abertas", String(open.length)],

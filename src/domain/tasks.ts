@@ -28,6 +28,8 @@ export type TaskArea =
   | "profissional"
   | "negocios"
   | "financas"
+  | "ingles"
+  | "ia"
   | "projeto"
   | "saude"
   | "espiritualidade"
@@ -47,7 +49,7 @@ export type Task = {
   note: string;
   status: TaskStatus;
   quadrant: TaskQuadrant;
-  /** Prioridade do dia (máx. 1 no regime TCC 90 dias) */
+  /** Prioridade do dia (máx. 1) */
   focusToday: boolean;
   at: string;
   due: string;
@@ -119,7 +121,9 @@ export const TASK_AREA_LABEL: Record<Exclude<TaskArea, "">, string> = {
   tecnologia: "Tecnologia",
   profissional: "Profissional",
   negocios: "Negócios",
-  financas: "Financeiro",
+  financas: "Finanças",
+  ingles: "Inglês",
+  ia: "Inteligência Artificial",
   projeto: "Projeto",
   saude: "Saúde",
   espiritualidade: "Espiritualidade",
@@ -133,6 +137,8 @@ export const TASK_AREAS: Exclude<TaskArea, "">[] = [
   "profissional",
   "negocios",
   "financas",
+  "ingles",
+  "ia",
   "projeto",
   "saude",
   "espiritualidade",
@@ -152,53 +158,53 @@ export function normalizeArea(raw: unknown): TaskArea {
 }
 
 /**
- * Foco 90 dias · TCC no centro (0=seg … 6=dom).
- * Uma prioridade principal por dia; o resto é secundário.
+ * Quatro eixos (0=seg … 6=dom). Uma prioridade «Hoje» por dia.
+ * 15 h/semana de aprendizagem: TCC 5 + inglês 4 + finanças 3 + IA 3 (+ ISPTEC à quarta).
  */
 export const WEEKDAY_AREA_FOCUS: Record<
   0 | 1 | 2 | 3 | 4 | 5 | 6,
   { areas: Exclude<TaskArea, "">[]; hours: string; label: string; primary: Exclude<TaskArea, ""> }
 > = {
   0: {
-    areas: ["academico", "tecnologia", "profissional", "negocios", "saude", "espiritualidade"],
+    areas: ["academico", "profissional", "negocios", "financas", "espiritualidade"],
     hours: "5h30",
-    label: "TCC + tecnologia",
+    label: "TCC + finanças",
     primary: "academico",
   },
   1: {
-    areas: ["academico", "tecnologia", "profissional", "espiritualidade"],
+    areas: ["ingles", "profissional", "ia", "saude", "espiritualidade"],
     hours: "5h30",
-    label: "TCC + tecnologia",
-    primary: "academico",
+    label: "Inglês + IA",
+    primary: "ingles",
   },
   2: {
-    areas: ["academico", "espiritualidade"],
+    areas: ["academico", "profissional", "pessoal"],
     hours: "8h",
-    label: "ISPTEC + TCC",
+    label: "ISPTEC + descanso",
     primary: "academico",
   },
   3: {
-    areas: ["academico", "tecnologia", "profissional", "espiritualidade"],
+    areas: ["ingles", "profissional", "ia", "saude", "espiritualidade"],
     hours: "5h30",
-    label: "TCC + gestão + tech",
-    primary: "academico",
+    label: "Inglês + IA",
+    primary: "ingles",
   },
   4: {
-    areas: ["academico", "profissional", "negocios", "financas", "saude", "espiritualidade"],
+    areas: ["academico", "profissional", "financas", "ia", "negocios"],
     hours: "5h30",
-    label: "TCC + finanças + negócios",
+    label: "TCC + finanças + IA",
     primary: "academico",
   },
   5: {
-    areas: ["academico", "negocios", "espiritualidade"],
+    areas: ["academico", "financas", "negocios", "espiritualidade"],
     hours: "2h",
-    label: "TCC + Escuteiros",
+    label: "TCC + negócios",
     primary: "academico",
   },
   6: {
-    areas: ["revisao", "espiritualidade", "pessoal", "saude", "academico"],
+    areas: ["ingles", "revisao", "espiritualidade", "pessoal", "saude"],
     hours: "1h",
-    label: "Espiritualidade + recuperação",
+    label: "Inglês + revisão",
     primary: "revisao",
   },
 };

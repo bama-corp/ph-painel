@@ -175,7 +175,7 @@ export function buildReviewSnapshot(tasks: Task[], entityId: EntityId, d = new D
       ok: focusN === 1,
       hint:
         focusN === 0
-          ? "Marca 1 «Hoje» — a entrega concreta do TCC (ou o bloco ISPTEC à quarta)."
+          ? "Marca 1 «Hoje» — o bloco de aprendizagem da manhã (TCC, inglês ou ISPTEC)."
           : focusN > MAX_FOCUS_TODAY
             ? `Acima do limite (${focusN}/${MAX_FOCUS_TODAY}). Tira as secundárias do foco.`
             : `${focusN}/${MAX_FOCUS_TODAY} · o resto é rotina, não «Hoje».`,
