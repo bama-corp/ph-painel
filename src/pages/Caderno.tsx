@@ -1,5 +1,10 @@
-import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useRef, useState, type FormEvent } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { cadernoPlaceFromPath, pageRefFromLocation } from "../domain/cadernoNotebook";
+import { stripRefLine } from "../domain/cadernoFormat";
+import type { CadernoModuleId, NotebookRef } from "../domain/types";
+import { CadernoEditor } from "../ui/CadernoEditor";
+import { CadernoNoteBody } from "../ui/CadernoNoteBody";
 import {
   DISTINCOES,
   GLOSSARIO,
@@ -124,9 +129,16 @@ export function Caderno() {
   const [previous, setPrevious] = useState<Backup | null>(readBeforeImport);
   const offerUndo = useUndo();
   const [showBackup, setShowBackup] = useState(false);
-  const [vista, setVista] = useState<Vista>("fundamentos");
+  const [vista, setVista] = useState<Vista>("notas");
   const [query, setQuery] = useState("");
   const [topicId, setTopicId] = useState(GLOSSARIO[0]?.id ?? "mapa");
+  const { pathname, search } = useLocation();
+  const place = cadernoPlaceFromPath(pathname);
+  const [noteModule, setNoteModule] = useState<CadernoModuleId>("geral");
+  const [noteTopic, setNoteTopic] = useState("glossario");
+  const [noteRefs, setNoteRefs] = useState<NotebookRef[]>([]);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const pageRef = pageRefFromLocation({ pathname, search });
 
   const q = query.trim().toLowerCase();
   const searching = q.length > 0;
@@ -193,13 +205,29 @@ export function Caderno() {
     const b = body.trim();
     if (!t && !b) return;
     if (editing) {
-      setNote(editing, { title: t || "Sem título", body: b });
+      setNote(editing, {
+        title: t || "Sem título",
+        body: b,
+        module: noteModule,
+        topicId: noteTopic,
+        refs: noteRefs.length ? noteRefs : undefined,
+      });
       setEditing(null);
+      setNoteRefs([]);
     } else {
-      addNote({ at: todayIso(), title: t || "Sem título", body: b });
+      addNote({
+        at: todayIso(),
+        title: t || "Sem título",
+        body: b,
+        module: place.module,
+        topicId: place.topicId,
+        refs: noteRefs.length ? noteRefs : undefined,
+      });
+      setNoteRefs([]);
     }
     setTitle("");
     setBody("");
+    setNoteRefs([]);
   }
 
   function startEdit(id: string) {
@@ -208,18 +236,23 @@ export function Caderno() {
     setEditing(id);
     setTitle(n.title);
     setBody(n.body);
+    setNoteModule(n.module ?? "geral");
+    setNoteTopic(n.topicId ?? "glossario");
+    setNoteRefs(n.refs ?? []);
   }
 
   function cancelEdit() {
     setEditing(null);
     setTitle("");
     setBody("");
+    setNoteRefs([]);
   }
 
   return (
     <div className="page pb-16 sm:pb-0">
       <PageHeader title="Caderno">
-        Manual do painel — regras, glossário e as tuas notas.
+        As tuas notas, em qualquer sítio do painel. O botão «C» ao lado do assistente abre o mesmo
+        caderno.
       </PageHeader>
 
       <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-2">
@@ -539,38 +572,74 @@ export function Caderno() {
           <Section
             title="As tuas notas"
             mark="ink"
-            hint="Lembretes e decisões a meio. O manual não se apaga."
+            hint="O que queres lembrar. O manual fica nas outras abas."
             className="mt-0"
           >
-            <form onSubmit={submit} className="panel max-w-2xl space-y-4">
-              <p className="eyebrow flex items-center gap-2">
-                <Mark tone="soft" />
-                {editing ? "Editar nota" : "Nova nota"}
-              </p>
-              <label className="field-label block">
-                Título
-                <input
-                  className="field"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Ex.: Falar com Tuni sobre saldo"
-                />
-              </label>
-              <label className="field-label block">
-                Texto
-                <textarea
-                  className="field min-h-[8rem] resize-y"
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
-                  placeholder="O que precisas de lembrar ou decidir…"
-                />
-              </label>
-              <div className="flex flex-wrap gap-3">
-                <button type="submit" className="btn-solid">
-                  {editing ? "Guardar" : "Adicionar"}
+            <form onSubmit={submit} className="max-w-2xl space-y-3">
+              <input
+                className="w-full border-b border-ink/15 bg-transparent py-2 font-display text-xl tracking-tight text-ink outline-none placeholder:text-ink/40 focus:border-ink"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={editing ? "Título" : "Título da nota"}
+                aria-label="Título"
+              />
+              <CadernoEditor
+                editorRef={bodyRef}
+                value={body}
+                onChange={setBody}
+                placeholder="Escreve com calma. Liga ao painel se precisares."
+                className="min-h-[10rem]"
+              />
+              {noteRefs.length > 0 ? (
+                <ul className="caderno-draft-refs">
+                  {noteRefs.map((r) => (
+                    <li key={`${r.kind}-${r.id}`}>
+                      <span>↗ {r.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNoteRefs((list) => list.filter((x) => !(x.kind === r.kind && x.id === r.id)));
+                          setBody((b) => stripRefLine(b, r.label));
+                        }}
+                      >
+                        Desligar
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="flex flex-wrap gap-4 text-sm">
+                <button type="submit" className="text-ink underline-offset-2 hover:underline">
+                  {editing ? "Guardar" : "Guardar nota"}
                 </button>
+                {noteRefs.some((r) => r.kind === pageRef.kind && r.id === pageRef.id) ? (
+                  <button
+                    type="button"
+                    className="text-ink/60 hover:text-ink"
+                    onClick={() => {
+                      setNoteRefs((list) => list.filter((x) => !(x.kind === pageRef.kind && x.id === pageRef.id)));
+                      setBody((b) => stripRefLine(b, pageRef.label));
+                    }}
+                  >
+                    Desligar desta página
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="text-ink/60 hover:text-ink"
+                    onClick={() => {
+                      setNoteRefs((list) =>
+                        list.some((x) => x.kind === pageRef.kind && x.id === pageRef.id)
+                          ? list
+                          : [...list, pageRef],
+                      );
+                    }}
+                  >
+                    Ligar a esta página
+                  </button>
+                )}
                 {editing ? (
-                  <button type="button" className="btn-ghost" onClick={cancelEdit}>
+                  <button type="button" className="text-ink/60 hover:text-ink" onClick={cancelEdit}>
                     Cancelar
                   </button>
                 ) : null}
@@ -615,9 +684,39 @@ export function Caderno() {
                     </div>
                     <h2 className="mt-2 font-display text-xl font-semibold tracking-tight">{n.title}</h2>
                     {n.body ? (
-                      <p className="mt-2 max-w-2xl whitespace-pre-wrap text-sm leading-relaxed text-ink/65">
-                        {n.body}
-                      </p>
+                      <CadernoNoteBody
+                        text={n.body}
+                        className="mt-2 max-w-2xl text-sm leading-relaxed text-ink/65"
+                      />
+                    ) : null}
+                    {n.refs?.length ? (
+                      <ul className="caderno-note-refs mt-2">
+                        {n.refs.map((r) => (
+                          <li key={`${r.kind}-${r.id}`}>
+                            {r.href ? (
+                              <Link to={r.href} className="text-copper hover:text-ink">
+                                ↗ {r.label}
+                              </Link>
+                            ) : (
+                              <span className="text-ink/60">↗ {r.label}</span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const refs = (n.refs ?? []).filter(
+                                  (x) => !(x.kind === r.kind && x.id === r.id),
+                                );
+                                setNote(n.id, {
+                                  refs: refs.length ? refs : undefined,
+                                  body: stripRefLine(n.body, r.label),
+                                });
+                              }}
+                            >
+                              Desligar
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
                     ) : null}
                   </li>
                 ))}

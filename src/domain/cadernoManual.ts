@@ -96,7 +96,7 @@ export const MENUS: { to: string; label: string; d: string }[] = [
   { to: "/ph", label: "PH", d: "Caixa, custos planeados e equity." },
   { to: "/movimentos", label: "Registo", d: "Ledger — tudo o que aconteceu." },
   { to: "/decisao", label: "Decisão", d: "O que fazer agora com o dinheiro." },
-  { to: "/caderno", label: "Caderno", d: "Este manual + as tuas notas." },
+  { to: "/caderno", label: "Caderno", d: "Menu global: este manual + as tuas notas, em qualquer módulo." },
 ];
 
 export const GLOSSARIO: ManualSection[] = [
@@ -163,7 +163,7 @@ export const GLOSSARIO: ManualSection[] = [
       },
       {
         t: "Caderno",
-        d: "Manual de aprendizagem + notas tuas. Export / import JSON.",
+        d: "Menu global do painel: manual de aprendizagem + notas tuas, em Finanças, Tarefas, Projectos e Experiência. Export / import JSON.",
       },
       {
         t: "Mês",

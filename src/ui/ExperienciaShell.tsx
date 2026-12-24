@@ -5,6 +5,8 @@ import { useExperiencia } from "../domain/experienciaStore";
 import { experienceBrief, longDatePt } from "../domain/briefing";
 import { Briefing, useNow } from "./Briefing";
 import { ExperienciaAssistenteFab } from "../pages/ExperienciaAssistente";
+import { CadernoFab } from "./CadernoFab";
+import { ModuleSwitch } from "./ModuleSwitch";
 
 export const EXPERIENCIA_NAV = [
   { to: "/experiencia", label: "Skills", end: true },
@@ -107,9 +109,11 @@ export function ExperienciaShell({ children }: { children?: ReactNode }) {
             </button>
           </div>
 
+          <ModuleSwitch />
+
           <nav
             ref={navRef}
-            className="app-seg-row mt-4 sm:shell-nav sm:mt-5"
+            className="app-seg-row mt-3 sm:shell-nav sm:mt-4"
             aria-label="Secções da Experiência"
           >
             {EXPERIENCIA_NAV.map((l) => {
@@ -159,6 +163,7 @@ export function ExperienciaShell({ children }: { children?: ReactNode }) {
         </div>
       </main>
 
+      <CadernoFab fabClassName="assistente-fab-experiencia" />
       <ExperienciaAssistenteFab />
     </div>
   );

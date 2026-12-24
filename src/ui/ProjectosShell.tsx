@@ -13,6 +13,8 @@ import { useStore } from "../domain/store";
 import { useTasks } from "../domain/tasksStore";
 import { Briefing, useNow } from "./Briefing";
 import { ProjectosAssistenteFab } from "../pages/ProjectosAssistente";
+import { CadernoFab } from "./CadernoFab";
+import { ModuleSwitch } from "./ModuleSwitch";
 
 export function ProjectosShell({ children }: { children?: ReactNode }) {
   const { projects, syncStatus, syncError, pushNow } = useProjects();
@@ -135,9 +137,11 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
             </button>
           </div>
 
+          <ModuleSwitch />
+
           <nav
             ref={navRef}
-            className="app-seg-row mt-4 sm:shell-nav sm:mt-5"
+            className="app-seg-row mt-3 sm:shell-nav sm:mt-4"
             aria-label="Âmbito dos projectos"
           >
             {projectNav.map((l) => {
@@ -193,6 +197,7 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
         </div>
       </main>
 
+      <CadernoFab fabClassName="assistente-fab-projectos" />
       <ProjectosAssistenteFab />
     </div>
   );

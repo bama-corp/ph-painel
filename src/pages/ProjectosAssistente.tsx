@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useLocation } from "react-router-dom";
 import { formatBriefMarkdown, projectsBrief } from "../domain/briefing";
+import { rememberCadernoRef } from "../domain/cadernoBridge";
 import { CHAT_PROJECTS_KEY } from "../domain/chatLog";
 import { entityFromProjectsPath, isProjectsNavSegment } from "../domain/projects";
 import {
@@ -71,7 +72,14 @@ export function ProjectosAssistenteFab() {
           status: "activo",
           due: a.due,
         });
-        return r.ok ? { ok: true as const } : { ok: false as const, reason: r.reason };
+        if (!r.ok) return { ok: false as const, reason: r.reason };
+        rememberCadernoRef({
+          kind: "project",
+          id: r.id,
+          label: a.name,
+          href: `/projectos/${encodeURIComponent(r.id)}`,
+        });
+        return { ok: true as const };
       }
       if (a.type === "setStatus") {
         return update(a.id, { status: a.status });

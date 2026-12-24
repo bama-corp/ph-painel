@@ -1,5 +1,6 @@
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { Shell } from "./ui/Shell";
+import { CadernoShell } from "./ui/CadernoShell";
 import { ExperienciaShell } from "./ui/ExperienciaShell";
 import { ProjectosShell } from "./ui/ProjectosShell";
 import { TasksShell } from "./ui/TasksShell";
@@ -95,6 +96,10 @@ function ProtectedApp() {
                   <Route path="arquivo" element={<Experiencia />} />
                 </Route>
 
+                <Route path="/caderno" element={<CadernoShell />}>
+                  <Route index element={<Caderno />} />
+                </Route>
+
                 <Route element={<FinanceLayout />}>
                   <Route path="/eu" element={<Eu />} />
                   <Route path="/definicao" element={<Definicao />} />
@@ -111,7 +116,6 @@ function ProtectedApp() {
                   <Route path="/analytics" element={<Analytics />} />
                   <Route path="/movimentos" element={<Movimentos />} />
                   <Route path="/decisao" element={<Decisao />} />
-                  <Route path="/caderno" element={<Caderno />} />
                   <Route path="/assistente" element={<Navigate to="/eu" replace />} />
                 </Route>
 

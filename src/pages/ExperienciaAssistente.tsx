@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { formatBriefMarkdown, experienceBrief } from "../domain/briefing";
+import { rememberCadernoRef } from "../domain/cadernoBridge";
 import { CHAT_EXPERIENCIA_KEY } from "../domain/chatLog";
 import {
   experienciaAssistActionLabel,
@@ -50,11 +51,24 @@ export function ExperienciaAssistenteFab() {
       const a = p.action;
       if (a.type === "logPractice") {
         log(a.skillId, { minutes: a.minutes, note: a.note });
+        rememberCadernoRef({
+          kind: "skill",
+          id: a.skillId,
+          label: a.note?.trim() || `Prática · ${a.minutes ?? "?"} min`,
+          href: "/experiencia",
+        });
         return { ok: true as const };
       }
       if (a.type === "addSkill") {
         const r = add({ name: a.name, area: a.area });
-        return r.ok ? { ok: true as const } : { ok: false as const, reason: r.reason };
+        if (!r.ok) return { ok: false as const, reason: r.reason };
+        rememberCadernoRef({
+          kind: "skill",
+          id: r.id,
+          label: a.name,
+          href: "/experiencia",
+        });
+        return { ok: true as const };
       }
       return { ok: false as const, reason: a.reason || "Acção desconhecida." };
     },

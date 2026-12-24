@@ -37,6 +37,7 @@ describe("empresas ocultas (UI)", () => {
     expect(tos).toContain("/plural");
     expect(tos).not.toContain("/picasso");
     expect(tos).not.toContain("/ph");
+    expect(tos).not.toContain("/caderno");
   });
 
   it("redirectIfHiddenCompany só quando a rota é empresa oculta", () => {

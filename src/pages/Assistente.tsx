@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { fetchAssistLlmStatus, interpretAssistant } from "../domain/assistLlm";
+import { rememberCadernoRef } from "../domain/cadernoBridge";
 import { CHAT_FINANCE_KEY, loadChat, saveChat } from "../domain/chatLog";
 import {
   proposalKindLabel,
   type ClarifyOption,
   type ReportProposal,
 } from "../domain/dailyReport";
-import { todayIso } from "../domain/money";
+import { kz, todayIso } from "../domain/money";
 import { useStore } from "../domain/store";
 import { AssistRichText } from "../ui/AssistRichText";
 import { AutoIcon } from "../ui/AutoIcon";
@@ -402,7 +403,15 @@ export function AssistenteFab() {
     const a = p.action;
     if (a.type === "movement") {
       const r = addMovement(a.draft);
-      return r.ok ? { ok: true } : { ok: false, reason: r.reason };
+      if (!r.ok) return { ok: false, reason: r.reason };
+      const label = r.movement.note?.trim() || `${r.movement.kind} · ${kz(r.movement.amount)}`;
+      rememberCadernoRef({
+        kind: "movement",
+        id: r.movement.id,
+        label,
+        href: `/movimentos?id=${encodeURIComponent(r.movement.id)}`,
+      });
+      return { ok: true };
     }
     if (a.type === "payParty") {
       const r = payParty({
@@ -412,7 +421,14 @@ export function AssistenteFab() {
         at: a.at,
         note: a.note,
       });
-      return r.ok ? { ok: true } : { ok: false, reason: r.reason };
+      if (!r.ok) return { ok: false, reason: r.reason };
+      rememberCadernoRef({
+        kind: "movement",
+        id: r.movement.id,
+        label: a.note?.trim() || `Pagamento · ${kz(a.amount)}`,
+        href: `/movimentos?id=${encodeURIComponent(r.movement.id)}`,
+      });
+      return { ok: true };
     }
     if (a.type === "collectParty") {
       const r = collectParty({
@@ -422,10 +438,24 @@ export function AssistenteFab() {
         at: a.at,
         note: a.note,
       });
-      return r.ok ? { ok: true } : { ok: false, reason: r.reason };
+      if (!r.ok) return { ok: false, reason: r.reason };
+      rememberCadernoRef({
+        kind: "movement",
+        id: r.movement.id,
+        label: a.note?.trim() || `Cobrança · ${kz(a.amount)}`,
+        href: `/movimentos?id=${encodeURIComponent(r.movement.id)}`,
+      });
+      return { ok: true };
     }
     if (a.type === "addNote") {
-      addNote({ at: a.at, title: a.title, body: a.body });
+      addNote({
+        at: a.at,
+        title: a.title,
+        body: a.body,
+        module: "geral",
+        topicId: "glossario",
+        refs: [{ kind: "glossary", id: a.title, label: a.title, href: "/caderno" }],
+      });
       return { ok: true };
     }
     return { ok: false, reason: "Acção desconhecida." };

@@ -7,6 +7,7 @@ import {
   type TasksAssistProposal,
   type TasksClarifyOption,
 } from "../domain/tasksAssist";
+import { rememberCadernoRef } from "../domain/cadernoBridge";
 import { CHAT_TASKS_KEY, loadChat, saveChat } from "../domain/chatLog";
 import { entityFromTasksPath } from "../domain/tasks";
 import { formatTasksBriefing } from "../domain/tasksJarvis";
@@ -252,7 +253,16 @@ export function TarefasAssistenteFab() {
   function applyOne(p: TasksAssistProposal): { ok: true } | { ok: false; reason: string } {
     const a = p.action;
     if (a.type === "add") {
-      return add(a.draft);
+      const r = add(a.draft);
+      if (r.ok) {
+        rememberCadernoRef({
+          kind: "task",
+          id: r.id,
+          label: a.draft.title,
+          href: `/tarefas?id=${encodeURIComponent(r.id)}`,
+        });
+      }
+      return r;
     }
     if (a.type === "setStatus") {
       return setStatus(a.id, a.status);

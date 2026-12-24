@@ -19,6 +19,7 @@ import type {
   Party,
   RecurringCost,
 } from "./types";
+import { normalizeNotebookEntry } from "./cadernoNotebook";
 import { SCHEMA_VERSION } from "./types";
 import { roundKz, todayIso, currentMonthIso } from "./money";
 import { detectBudgetMethodId } from "./definicaoRules";
@@ -241,7 +242,17 @@ export function migrate(state: AppState): AppState {
     schemaVersion: SCHEMA_VERSION,
     asOf: todayIso(),
     month,
-    notes: state.notes ?? [],
+    notes: (state.notes ?? []).map((n) =>
+      normalizeNotebookEntry({
+        id: n.id,
+        at: n.at,
+        title: n.title,
+        body: n.body,
+        module: n.module,
+        topicId: n.topicId,
+        refs: n.refs,
+      }),
+    ),
     removedPartyIds,
     hiddenCompanyIds,
     companies,

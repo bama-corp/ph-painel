@@ -76,6 +76,7 @@ import {
   readPrefs,
   writePrefs,
 } from "./cloudPrefs";
+import { normalizeNotebookEntry } from "./cadernoNotebook";
 import { roundKz, todayIso, uid } from "./money";
 import {
   applyEditMovement,
@@ -826,7 +827,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return result;
     },
     addNote: (n) =>
-      setState((s) => ({ ...s, notes: [{ ...n, id: uid("n") }, ...s.notes] })),
+      setState((s) => {
+        const entry = normalizeNotebookEntry({ ...n, id: uid("n") });
+        return { ...s, notes: [entry, ...s.notes] };
+      }),
     setNote: (id, patch) =>
       setState((s) => ({
         ...s,

@@ -16,8 +16,10 @@ import { useStore } from "../domain/store";
 import type { CompanyId, EntityId } from "../domain/types";
 import { financeBrief, financeSignals, longDatePt } from "../domain/briefing";
 import { AssistenteFab } from "../pages/Assistente";
+import { CadernoFab } from "./CadernoFab";
 import { Briefing, NavSignal, useNow } from "./Briefing";
 import { useConfirm } from "./ConfirmDialog";
+import { ModuleSwitch } from "./ModuleSwitch";
 
 function SyncBadge() {
   const {
@@ -816,8 +818,7 @@ function CompaniesManagePanel({
 
 export function Shell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
-  const { state, setMonth, reset, ready } = useStore();
-  const confirm = useConfirm();
+  const { state, setMonth, ready } = useStore();
   const { user, logout, configured } = useAuth();
   const navigate = useNavigate();
   const navRef = useRef<HTMLElement>(null);
@@ -885,25 +886,6 @@ export function Shell({ children }: { children: ReactNode }) {
                   className="border-b border-ink/30 bg-transparent py-0.5 text-ink outline-none focus:border-ink"
                 />
               </label>
-              {/* Apaga os dados deste browser: só no Caderno, ao lado da exportação. */}
-              {pathname.startsWith("/caderno") ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void confirm({
-                      eyebrow: "Caderno",
-                      title: "Repor o seed?",
-                      body: "Volta ao snapshot de 19/08/2026. Os dados deste browser são apagados e a base é actualizada. Exporta o JSON no Caderno se quiseres guardar.",
-                      confirmLabel: "Repor",
-                    }).then((ok) => {
-                      if (ok) reset();
-                    });
-                  }}
-                  className="underline underline-offset-4 hover:text-rust"
-                >
-                  Repor seed
-                </button>
-              ) : null}
               <SyncBadge />
               {configured && user ? (
                 <button
@@ -945,6 +927,8 @@ export function Shell({ children }: { children: ReactNode }) {
               </div>
             </div>
           </div>
+
+          <ModuleSwitch />
 
           <div className="relative mt-4 sm:mt-5">
             <nav ref={navRef} className="app-seg-row sm:shell-nav" aria-label="Secções do painel">
@@ -992,6 +976,7 @@ export function Shell({ children }: { children: ReactNode }) {
         ) : null}
         {children}
       </main>
+      <CadernoFab />
       <AssistenteFab />
     </div>
   );

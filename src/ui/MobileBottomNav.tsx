@@ -1,44 +1,39 @@
 import { NavLink, useLocation } from "react-router-dom";
+import { moduleFromPath, moduleHref, type PanelModuleId } from "../domain/panelModules";
 
-const TABS = [
-  { to: "/", label: "Início", end: true, match: (p: string) => p === "/" },
+const TABS: {
+  to: string;
+  label: string;
+  end?: boolean;
+  module?: PanelModuleId;
+  match: (p: string) => boolean;
+}[] = [
+  { to: "/", label: "Início", end: true, match: (p) => p === "/" },
   {
     to: "/tarefas",
     label: "Tarefas",
-    match: (p: string) => p.startsWith("/tarefas"),
+    module: "tarefas",
+    match: (p) => moduleFromPath(p) === "tarefas",
   },
   {
     to: "/projectos",
     label: "Projectos",
-    match: (p: string) => p.startsWith("/projectos"),
+    module: "projectos",
+    match: (p) => moduleFromPath(p) === "projectos",
   },
   {
     to: "/experiencia",
     label: "Experiência",
-    match: (p: string) => p.startsWith("/experiencia"),
+    module: "experiencia",
+    match: (p) => moduleFromPath(p) === "experiencia",
   },
   {
     to: "/eu",
     label: "Finanças",
-    match: (p: string) =>
-      p === "/eu" ||
-      [
-        "/definicao",
-        "/orcamento",
-        "/contas",
-        "/bancos",
-        "/pds",
-        "/plural",
-        "/picasso",
-        "/ph",
-        "/e/",
-        "/analytics",
-        "/movimentos",
-        "/decisao",
-        "/caderno",
-      ].some((x) => p.startsWith(x)),
+    module: "financas",
+    match: (p) => moduleFromPath(p) === "financas",
   },
-] as const;
+];
 
 function TabIcon({ id, active }: { id: string; active: boolean }) {
   const stroke = active ? "rgb(var(--ink))" : "rgb(var(--ink) / 0.4)";
@@ -98,11 +93,12 @@ export function MobileBottomNav() {
     <nav className="app-bottom-nav" aria-label="Navegação principal">
       {TABS.map((tab) => {
         const active = tab.match(pathname);
+        const to = tab.module ? moduleHref(tab.module) : tab.to;
         return (
           <NavLink
             key={tab.to}
-            to={tab.to}
-            end={"end" in tab ? tab.end : false}
+            to={to}
+            end={tab.end}
             className={`app-bottom-tab ${active ? "app-bottom-tab-active" : ""}`}
           >
             <TabIcon id={tab.to} active={active} />

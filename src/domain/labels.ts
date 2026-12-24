@@ -180,7 +180,6 @@ const STATIC_NAV_SUFFIX = [
   { to: "/analytics", label: "Analytics" },
   { to: "/movimentos", label: "Registo" },
   { to: "/decisao", label: "Decisão" },
-  { to: "/caderno", label: "Caderno" },
 ] as const;
 
 /** Nav estática (fallback seed). Preferir navLinksFor(state). */

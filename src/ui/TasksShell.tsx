@@ -17,6 +17,8 @@ import { useEventReminders } from "./useEventReminders";
 import { CalendarAlertStrip } from "./CalendarUpcoming";
 import { isEventTask } from "../domain/tasks";
 import { TarefasAssistenteFab } from "../pages/TarefasAssistente";
+import { CadernoFab } from "./CadernoFab";
+import { ModuleSwitch } from "./ModuleSwitch";
 
 const TOOLS_WITH_BRIEF = ["calendario", "rotina", "alertas"];
 
@@ -123,10 +125,12 @@ export function TasksShell({ children }: { children?: ReactNode }) {
             </button>
           </div>
 
+          <ModuleSwitch />
+
           {/* Âmbito — pills no mobile, nav-link no desktop */}
           <nav
             ref={navRef}
-            className="app-seg-row mt-4 sm:shell-nav sm:mt-5"
+            className="app-seg-row mt-3 sm:shell-nav sm:mt-4"
             aria-label="Âmbito das tarefas"
           >
             {taskNav.map((l) => {
@@ -211,6 +215,7 @@ export function TasksShell({ children }: { children?: ReactNode }) {
         {children ?? <Outlet />}
       </main>
 
+      <CadernoFab fabClassName="assistente-fab-tarefas" />
       <TarefasAssistenteFab />
     </div>
   );

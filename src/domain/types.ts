@@ -263,11 +263,35 @@ export type IncomeSource = {
   clientId?: string;
 };
 
+export type CadernoModuleId = "financas" | "tarefas" | "projectos" | "experiencia" | "geral";
+
+export type NotebookRefKind =
+  | "movement"
+  | "task"
+  | "project"
+  | "routine"
+  | "skill"
+  | "party"
+  | "glossary"
+  | "link"
+  | "note";
+
+export type NotebookRef = {
+  kind: NotebookRefKind;
+  id: string;
+  label: string;
+  href?: string;
+};
+
 export type NotebookEntry = {
   id: string;
   at: string;
   title: string;
   body: string;
+  /** Módulo PH (notas partilhadas em todo o painel). */
+  module?: CadernoModuleId;
+  topicId?: string;
+  refs?: NotebookRef[];
 };
 
 export type AppState = {
