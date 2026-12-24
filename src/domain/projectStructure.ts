@@ -33,7 +33,7 @@ export async function requestProjectStructure(
         ...(API_KEY ? { Authorization: `Bearer ${API_KEY}` } : {}),
       },
       credentials: "include",
-      body: JSON.stringify({ hint: hint.trim() }),
+      body: JSON.stringify({ hint: hint.trim(), project }),
     });
     const body = (await res.json().catch(() => ({}))) as {
       error?: string;

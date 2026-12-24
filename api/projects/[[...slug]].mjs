@@ -24,22 +24,82 @@ function json(res, status, body, origin) {
   res.end(JSON.stringify(body));
 }
 
-function projectId(req) {
+/** Segmentos após /api/projects/ (Vercel pode mandar slug string "id/estrutura"). */
+function projectSlugParts(req) {
   const slug = req.query?.slug;
-  const fromSlug =
-    typeof slug === "string" && slug
-      ? slug
-      : Array.isArray(slug) && slug[0]
-        ? String(slug[0])
-        : "";
-  if (fromSlug) return fromSlug === "__list" ? "" : fromSlug;
+  if (Array.isArray(slug)) return slug.map(String).filter(Boolean);
+  if (typeof slug === "string" && slug.trim()) {
+    return slug.split("/").filter(Boolean);
+  }
+  const path = String(req.url || "").split("?")[0];
+  const sub = path.match(/\/api\/projects\/(.+)$/);
+  return sub ? sub[1].split("/").filter(Boolean) : [];
+}
+
+function projectId(req) {
+  const parts = projectSlugParts(req);
+  const first = parts[0] ?? "";
+  if (first) return first === "__list" ? "" : decodeURIComponent(first);
   const q = req.query?.id;
   if (typeof q === "string" && q) return q;
   if (Array.isArray(q) && q[0]) return String(q[0]);
-  const url = req.url || "";
-  const m = url.match(/\/api\/projects\/([^/?#]+)/);
-  const id = m ? decodeURIComponent(m[1]) : "";
-  return id === "__list" ? "" : id;
+  return "";
+}
+
+async function resolveProject(sql, pid, body) {
+  const projects = await listProjects(sql);
+  let project = projects.find((p) => p.id === pid);
+  const fromBody = body?.project;
+  if (!project && fromBody && String(fromBody.id) === pid) {
+    project = await upsertProject(sql, { ...fromBody, id: pid });
+  }
+  return project;
+}
+
+function estruturaProjectId(req) {
+  const parts = projectSlugParts(req);
+  if (parts.length >= 2 && parts[1] === "estrutura") {
+    return decodeURIComponent(parts[0]);
+  }
+  const path = String(req.url || "").split("?")[0];
+  const m = path.match(/\/api\/projects\/([^/]+)\/estrutura\/?$/i);
+  return m ? decodeURIComponent(m[1]) : "";
+}
+
+async function handleEstrutura(req, res, origin, sql) {
+  const pid = estruturaProjectId(req);
+  if (!pid) return false;
+  if (req.method !== "POST") {
+    json(res, 405, { error: "Use POST para gerar estrutura." }, origin);
+    return true;
+  }
+  let body = req.body;
+  if (typeof body === "string") body = JSON.parse(body || "{}");
+  const project = await resolveProject(sql, pid, body);
+  if (!project) {
+    json(res, 404, { error: "Projecto não encontrado." }, origin);
+    return true;
+  }
+  const result = await generateProjectStructure({
+    project,
+    hint: body?.hint,
+  });
+  if (!result.ok) {
+    json(res, result.configured === false ? 503 : 502, { error: result.error }, origin);
+    return true;
+  }
+  json(
+    res,
+    200,
+    {
+      ok: true,
+      source: result.source,
+      structure: result.structure,
+      warning: result.warning,
+    },
+    origin,
+  );
+  return true;
 }
 
 /** GET|PUT /api/projects · PUT|DELETE /api/projects/:id */
@@ -72,44 +132,13 @@ export default async function handler(req, res) {
     return;
   }
 
-  const slugParts = Array.isArray(req.query?.slug) ? req.query.slug.map(String) : [];
   const id = projectId(req);
 
   try {
     const sql = getTasksSql();
     await ensureTasksSchema(sql);
 
-    if (slugParts[1] === "estrutura" && slugParts[0] && req.method === "POST") {
-      const pid = slugParts[0];
-      let body = req.body;
-      if (typeof body === "string") body = JSON.parse(body || "{}");
-      const projects = await listProjects(sql);
-      const project = projects.find((p) => p.id === pid);
-      if (!project) {
-        json(res, 404, { error: "Projecto não encontrado." }, origin);
-        return;
-      }
-      const result = await generateProjectStructure({
-        project,
-        hint: body?.hint,
-      });
-      if (!result.ok) {
-        json(res, result.configured === false ? 503 : 502, { error: result.error }, origin);
-        return;
-      }
-      json(
-        res,
-        200,
-        {
-          ok: true,
-          source: result.source,
-          structure: result.structure,
-          warning: result.warning,
-        },
-        origin,
-      );
-      return;
-    }
+    if (await handleEstrutura(req, res, origin, sql)) return;
 
     if (!id) {
       if (req.method === "GET") {

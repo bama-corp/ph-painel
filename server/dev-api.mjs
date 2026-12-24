@@ -331,7 +331,11 @@ async function handleProjectEstrutura(req, res, origin, id) {
   await ensureTasksSchema(sql);
   const body = await readBody(req).catch(() => ({}));
   const projects = await listProjects(sql);
-  const project = projects.find((p) => p.id === id);
+  let project = projects.find((p) => p.id === id);
+  if (!project && body?.project && String(body.project.id) === id) {
+    const { upsertProject } = await import("./db.mjs");
+    project = await upsertProject(sql, { ...body.project, id });
+  }
   if (!project) {
     send(res, 404, { error: "Projecto não encontrado." }, origin);
     return;
