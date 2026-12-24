@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { activeSkills, archivedSkills, isStaleSkill } from "../domain/experiencia";
 import { useExperiencia } from "../domain/experienciaStore";
-import { Mark } from "./Page";
+import { experienceBrief, longDatePt } from "../domain/briefing";
+import { Briefing, useNow } from "./Briefing";
 
 export const EXPERIENCIA_NAV = [
   { to: "/experiencia", label: "Skills", end: true },
+  { to: "/experiencia/licoes", label: "Lições", end: true },
   { to: "/experiencia/roadmap", label: "Roadmap", end: true },
   { to: "/experiencia/biblioteca", label: "Biblioteca", end: true },
   { to: "/experiencia/arquivo", label: "Arquivo", end: true },
@@ -21,6 +23,9 @@ export function ExperienciaShell({ children }: { children?: ReactNode }) {
     () => activeSkills(state).filter((s) => isStaleSkill(s)).length,
     [state],
   );
+  const now = useNow();
+  const quiet = /\/(biblioteca|arquivo|licoes)\/?$/.test(pathname);
+  const brief = useMemo(() => (quiet ? null : experienceBrief(state, now)), [quiet, state, now]);
   const archivedN = useMemo(() => archivedSkills(state).length, [state]);
 
   useEffect(() => {
@@ -30,7 +35,7 @@ export function ExperienciaShell({ children }: { children?: ReactNode }) {
 
   const syncLabel =
     syncStatus === "synced"
-      ? "Neon · sync"
+      ? "Guardado"
       : syncStatus === "saving"
         ? "A gravar…"
         : syncStatus === "loading"
@@ -39,7 +44,7 @@ export function ExperienciaShell({ children }: { children?: ReactNode }) {
             ? "Só local"
             : syncStatus === "offline"
               ? "Offline"
-              : "Erro sync";
+              : "Erro a guardar";
 
   const syncHot =
     syncStatus === "error" || syncStatus === "local" || syncStatus === "offline";
@@ -72,11 +77,19 @@ export function ExperienciaShell({ children }: { children?: ReactNode }) {
               />
             </NavLink>
             <span className="eyebrow mb-1.5">Experiência</span>
+            <button
+              type="button"
+              title={syncError || "Gravar agora"}
+              onClick={() => void pushNow()}
+              className={`mb-1 ml-auto text-sm ${syncHot ? "text-rust" : "text-ink/75 hover:text-ink"}`}
+            >
+              {syncLabel}
+            </button>
           </div>
 
           <div className="flex items-center justify-between gap-3 sm:hidden">
             <div className="min-w-0">
-              <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">Experiência</p>
+              <p className="text-[0.8rem] text-ink/65">Experiência</p>
               <h1 className="truncate font-display text-[1.45rem] font-semibold tracking-tight text-ink">
                 {mobileTitle}
               </h1>
@@ -85,8 +98,8 @@ export function ExperienciaShell({ children }: { children?: ReactNode }) {
               type="button"
               title={syncError || "Forçar sync"}
               onClick={() => void pushNow()}
-              className={`min-h-10 shrink-0 text-[0.7rem] tracking-wide ${
-                syncHot ? "text-rust" : "text-ink/40"
+              className={`min-h-10 shrink-0 text-[0.82rem] tracking-wide ${
+                syncHot ? "text-rust" : "text-ink/65"
               }`}
             >
               {syncLabel}
@@ -123,7 +136,7 @@ export function ExperienciaShell({ children }: { children?: ReactNode }) {
                 >
                   {l.label}
                   {count > 0 ? (
-                    <span className="ml-1 num text-[0.65rem] opacity-60">{count}</span>
+                    <span className="ml-1 num text-[0.8rem] opacity-60">{count}</span>
                   ) : null}
                 </NavLink>
               );
@@ -131,28 +144,6 @@ export function ExperienciaShell({ children }: { children?: ReactNode }) {
           </nav>
         </div>
 
-        <div className="mx-auto mt-4 hidden max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 sm:mt-6 sm:flex">
-          <span className="hidden sm:inline-block">
-            <Mark tone="moss" />
-          </span>
-          <span className="sep-line hidden min-w-[3rem] flex-1 sm:block" />
-          <p className="app-shell-lede text-[0.75rem] leading-snug text-ink/45 sm:text-[0.78rem]">
-            Skills, práticas e roadmaps LLM. Separado das Hub Skills e das Finanças.
-          </p>
-          <button
-            type="button"
-            title={syncError || "Forçar sync Experiência"}
-            onClick={() => void pushNow()}
-            className={`text-[0.72rem] tracking-wide ${
-              syncHot ? "text-rust" : "text-ink/40 hover:text-ink"
-            }`}
-          >
-            {syncLabel}
-          </button>
-          <span className="hidden sm:inline-block">
-            <Mark tone="soft" />
-          </span>
-        </div>
         {syncError ? (
           <p className="mx-auto mt-2 max-w-7xl text-sm text-rust" role="status">
             Sync: {syncError}
@@ -160,8 +151,11 @@ export function ExperienciaShell({ children }: { children?: ReactNode }) {
         ) : null}
       </header>
 
-      <main className="app-shell-main px-4 pb-32 pt-4 sm:px-12 sm:pb-24 sm:pt-10 lg:px-16">
-        <div className="mx-auto max-w-7xl">{children ?? <Outlet />}</div>
+      <main className="app-shell-main experiencia-app-page px-4 pb-32 pt-4 sm:px-12 sm:pb-24 sm:pt-8 lg:px-16">
+        <div className="mx-auto max-w-7xl">
+          {brief ? <Briefing brief={brief} kicker={longDatePt(now)} /> : null}
+          {children ?? <Outlet />}
+        </div>
       </main>
     </div>
   );

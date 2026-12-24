@@ -18,7 +18,7 @@ import {
   listProjects,
   listRoutines,
   listTasks,
-  putSnapshot,
+  saveClientState,
   upsertExperienceSkill,
   upsertExperienceSkillsBatch,
   upsertProject,
@@ -31,18 +31,16 @@ import {
 import {
   authConfigured,
   authProfile,
-  createSessionToken,
   sessionCookieHeader,
-  verifyCredentials,
   readSession,
 } from "./auth.mjs";
+import { attemptLogin, memoryStore, sqlStore } from "./login-limit.mjs";
+import { deliverReminders, savingRoutines, savingTasks, tomorrowReminders } from "./reminders.mjs";
 import {
   authorizeNotify,
   buildTasksDigest,
   buildTestNotify,
-  deliverRoutineReminders,
   notifyChannelsConfigured,
-  routineReminders,
   sendNotify,
 } from "./notify.mjs";
 import {
@@ -62,6 +60,7 @@ import {
   generatePortfolioRoadmap,
   generateSkillMarcos,
 } from "./experiencia-roadmap.mjs";
+import { generateLesson } from "./licoes.mjs";
 import {
   getCatalogPages,
   getOfficialRoadmap,
@@ -149,28 +148,8 @@ async function handleState(req, res, origin) {
 
   if (req.method === "PUT") {
     const body = await readBody(req);
-    let state = body?.state ?? body;
-    if (!state?.accounts || !state?.rules) {
-      send(res, 400, { error: "Payload inválido: falta accounts/rules." }, origin);
-      return;
-    }
-    const existing = await getSnapshot(sql);
-    if (existing?.payload) {
-      state = mergePreservedPluralPayments(state, existing.payload);
-    }
-    const schemaVersion = Number(state.schemaVersion ?? body?.schemaVersion ?? 4);
-    const saved = await putSnapshot(sql, state, schemaVersion);
-    send(
-      res,
-      200,
-      {
-        ok: true,
-        id: saved.id,
-        schemaVersion: saved.schema_version,
-        updatedAt: saved.updated_at,
-      },
-      origin,
-    );
+    const r = await saveClientState(sql, body, mergePreservedPluralPayments);
+    send(res, r.status, r.body, origin);
     return;
   }
 
@@ -199,7 +178,7 @@ async function handleTasksCollection(req, res, origin) {
       return;
     }
     try {
-      const saved = await upsertTasksBatch(sql, tasks);
+      const saved = await savingTasks(sql, tasks, () => upsertTasksBatch(sql, tasks));
       send(res, 200, { ok: true, tasks: saved }, origin);
     } catch (e) {
       send(res, 400, { error: e.message || "Tarefas inválidas." }, origin);
@@ -222,7 +201,7 @@ async function handleTaskItem(req, res, origin, id) {
     const body = await readBody(req);
     const payload = { ...(body?.task ?? body ?? {}), id };
     try {
-      const task = await upsertTask(sql, payload);
+      const task = await savingTasks(sql, [payload], () => upsertTask(sql, payload));
       send(res, 200, { ok: true, task }, origin);
     } catch (e) {
       send(res, 400, { error: e.message || "Tarefa inválida." }, origin);
@@ -231,7 +210,7 @@ async function handleTaskItem(req, res, origin, id) {
   }
 
   if (req.method === "DELETE") {
-    const r = await deleteTask(sql, id);
+    const r = await savingTasks(sql, [{ id }], () => deleteTask(sql, id));
     if (!r.deleted) {
       send(res, 404, { error: "Tarefa não encontrada.", id }, origin);
       return;
@@ -265,7 +244,7 @@ async function handleRoutinesCollection(req, res, origin) {
       return;
     }
     try {
-      const saved = await upsertRoutinesBatch(sql, routines);
+      const saved = await savingRoutines(sql, () => upsertRoutinesBatch(sql, routines));
       send(res, 200, { ok: true, routines: saved }, origin);
     } catch (e) {
       send(res, 400, { error: e.message || "Rotinas inválidas." }, origin);
@@ -288,7 +267,7 @@ async function handleRoutineItem(req, res, origin, id) {
     const body = await readBody(req);
     const payload = { ...(body?.routine ?? body ?? {}), id };
     try {
-      const routine = await upsertRoutine(sql, payload);
+      const routine = await savingRoutines(sql, () => upsertRoutine(sql, payload));
       send(res, 200, { ok: true, routine }, origin);
     } catch (e) {
       send(res, 400, { error: e.message || "Rotina inválida." }, origin);
@@ -297,7 +276,7 @@ async function handleRoutineItem(req, res, origin, id) {
   }
 
   if (req.method === "DELETE") {
-    const r = await deleteRoutine(sql, id);
+    const r = await savingRoutines(sql, () => deleteRoutine(sql, id));
     if (!r.deleted) {
       send(res, 404, { error: "Rotina não encontrada.", id }, origin);
       return;
@@ -340,6 +319,34 @@ async function handleProjectsCollection(req, res, origin) {
   }
 
   send(res, 405, { error: "Method not allowed" }, origin);
+}
+
+async function handleProjectEstrutura(req, res, origin, id) {
+  if (!process.env.TASKS_DATABASE_URL) {
+    tasksDbMissing(res, origin);
+    return;
+  }
+  const { generateProjectStructure } = await import("./projectStructure.mjs");
+  const sql = getTasksSql();
+  await ensureTasksSchema(sql);
+  const body = await readBody(req).catch(() => ({}));
+  const projects = await listProjects(sql);
+  const project = projects.find((p) => p.id === id);
+  if (!project) {
+    send(res, 404, { error: "Projecto não encontrado." }, origin);
+    return;
+  }
+  const result = await generateProjectStructure({ project, hint: body?.hint });
+  if (!result.ok) {
+    send(res, result.configured === false ? 503 : 502, { error: result.error }, origin);
+    return;
+  }
+  send(
+    res,
+    200,
+    { ok: true, source: result.source, structure: result.structure, warning: result.warning },
+    origin,
+  );
 }
 
 async function handleProjectItem(req, res, origin, id) {
@@ -496,7 +503,7 @@ async function handleNotifyTasks(req, res, origin, url) {
   const tasks = await listTasks(sql);
   const routines = await listRoutines(sql);
   const digest = buildTasksDigest(tasks, { routines });
-  const reminders = routineReminders(routines);
+  const reminders = tomorrowReminders({ routines, events: tasks.filter((t) => t.bundle === "eventos") });
 
   if (dry) {
     send(res, 200, { ok: true, dry: true, digest, reminders, channels }, origin);
@@ -513,7 +520,7 @@ async function handleNotifyTasks(req, res, origin, url) {
     send(res, 502, { error: sent.reason, digest, channels }, origin);
     return;
   }
-  const reminderReport = await deliverRoutineReminders(routines);
+  const reminderReport = await deliverReminders(reminders);
   send(res, 200, { ok: true, via: sent.via, counts: digest.counts, reminders: reminderReport, channels }, origin);
 }
 
@@ -563,27 +570,10 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (url.pathname === "/api/auth/login" && req.method === "POST") {
-    if (!authConfigured()) {
-      send(res, 503, { error: "Auth não configurada no servidor (AUTH_*)." }, origin);
-      return;
-    }
     const body = await readBody(req).catch(() => ({}));
-    const login = String(body?.login ?? body?.email ?? body?.username ?? "").trim();
-    const password = String(body?.password ?? "");
-    const result = verifyCredentials(login, password);
-    if (!result.ok) {
-      send(res, 401, { error: result.reason }, origin);
-      return;
-    }
-    const token = createSessionToken(result.user);
-    const profile = authProfile();
-    send(
-      res,
-      200,
-      { ok: true, user: { name: profile.name, email: profile.email } },
-      origin,
-      { "Set-Cookie": sessionCookieHeader(token) },
-    );
+    const store = process.env.DATABASE_URL ? sqlStore(getSql()) : memoryStore;
+    const r = await attemptLogin(req, body, store);
+    send(res, r.status, r.body, origin, r.headers);
     return;
   }
   if (url.pathname === "/api/auth/logout" && req.method === "POST") {
@@ -733,6 +723,11 @@ const server = createServer(async (req, res) => {
       await handleProjectsCollection(req, res, origin);
       return;
     }
+    const projectEstrutura = url.pathname.match(/^\/api\/projects\/([^/]+)\/estrutura$/);
+    if (projectEstrutura && req.method === "POST") {
+      await handleProjectEstrutura(req, res, origin, decodeURIComponent(projectEstrutura[1]));
+      return;
+    }
     const oneProject = url.pathname.match(/^\/api\/projects\/([^/]+)$/);
     if (oneProject) {
       await handleProjectItem(req, res, origin, decodeURIComponent(oneProject[1]));
@@ -820,9 +815,20 @@ const server = createServer(async (req, res) => {
       );
       return;
     }
+    if (url.pathname === "/api/experiencia/licao" && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}));
+      const result = await generateLesson({ subject: body?.subject, seen: body?.seen });
+      if (!result.ok) {
+        send(res, result.configured === false ? 503 : 502, { error: result.error }, origin);
+        return;
+      }
+      send(res, 200, { ok: true, lesson: result.lesson }, origin);
+      return;
+    }
     if (
       url.pathname === "/api/experiencia/roadmap" ||
-      url.pathname === "/api/experiencia/marcos"
+      url.pathname === "/api/experiencia/marcos" ||
+      url.pathname === "/api/experiencia/licao"
     ) {
       send(res, 405, { error: "Method not allowed" }, origin);
       return;

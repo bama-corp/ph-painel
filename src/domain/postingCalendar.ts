@@ -1,3 +1,4 @@
+import { notifyPrefsSaved } from "./cloudPrefs";
 import type { Weekday } from "./routines";
 import { WEEKDAYS, isoWeekday, todayYmd } from "./routines";
 
@@ -341,6 +342,7 @@ Acredito que os melhores profissionais não param de aprender e que os melhores 
 export const POSITIONING =
   "Profissional de tecnologia que transforma problemas em soluções digitais, unindo desenvolvimento de software, experiência do utilizador e inteligência artificial.";
 
+/** Sincronizada: ver cloudPrefs.ts. */
 export const POSTING_STORAGE_KEY = "ph-postagem-done-v1";
 
 export function planForWeekday(weekday: Weekday): PostDayPlan {
@@ -392,6 +394,7 @@ export function loadPostingDone(): Set<string> {
 
 export function savePostingDone(set: Set<string>) {
   localStorage.setItem(POSTING_STORAGE_KEY, JSON.stringify([...set]));
+  notifyPrefsSaved();
 }
 
 export function togglePostingDone(set: Set<string>, key: string): Set<string> {

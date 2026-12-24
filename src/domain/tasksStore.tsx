@@ -20,6 +20,7 @@ import {
   markPessoalPurged,
   MAX_FOCUS_TODAY,
   mergeTasks,
+  nextOccurrence,
   normalizeSubtasks,
   saveTasks,
   stripMockTasks,
@@ -28,8 +29,11 @@ import {
   WIP_EXECUTAR_LIMIT,
   type Task,
   type TaskQuadrant,
+  type TaskRepeat,
   type TaskStatus,
 } from "./tasks";
+import { todayYmd } from "./routines";
+import { dropDeletedElsewhere, settleSent } from "./syncLists";
 import { shiftOctoberTechTasks } from "./octoberShift";
 import {
   deleteRemoteTask,
@@ -38,7 +42,7 @@ import {
   pushRemoteTasks,
 } from "./tasksRemote";
 
-type TaskDraft = {
+export type TaskDraft = {
   entityId: EntityId;
   title: string;
   note?: string;
@@ -53,7 +57,9 @@ type TaskDraft = {
   bundle?: string;
   area?: Task["area"];
   projectId?: string;
+  phaseId?: string;
   skillId?: string;
+  repeat?: TaskRepeat;
 };
 
 export type TasksSyncStatus = "local" | "loading" | "synced" | "saving" | "error" | "offline";
@@ -82,12 +88,16 @@ type TasksApi = {
         | "bundle"
         | "area"
         | "projectId"
+        | "phaseId"
         | "skillId"
         | "subtasks"
+        | "repeat"
       >
     >,
   ) => { ok: true } | { ok: false; reason: string };
   remove: (id: string) => void;
+  /** Volta a pôr uma tarefa que acabou de ser apagada. */
+  restore: (task: Task) => void;
   pushNow: () => Promise<void>;
 };
 
@@ -135,6 +145,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const flushPendingRef = useRef<() => Promise<void>>(async () => {});
 
   const persistLocal = useCallback((next: Task[]) => {
+    // Várias alterações seguidas partem sempre da última, não da que está no ecrã.
+    tasksRef.current = next;
     setTasks(next);
     saveTasks(next);
   }, []);
@@ -221,9 +233,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           failed = true;
           lastReason = r.reason;
         } else {
-          clearDirty([r.task.id]);
-          const next = tasksRef.current.map((t) => (t.id === r.task.id ? r.task : t));
-          persistLocal(next);
+          const settled = settleSent(tasksRef.current, toUpsert, [r.task]);
+          clearDirty(settled.done);
+          persistLocal(settled.list);
         }
       } else if (toUpsert.length > 1) {
         const r = await pushRemoteTasks(toUpsert);
@@ -231,10 +243,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           failed = true;
           lastReason = r.reason;
         } else {
-          clearDirty(toUpsert.map((t) => t.id));
-          const byId = new Map(r.tasks.map((t) => [t.id, t]));
-          const next = tasksRef.current.map((t) => byId.get(t.id) ?? t);
-          persistLocal(next);
+          const settled = settleSent(tasksRef.current, toUpsert, r.tasks);
+          clearDirty(settled.done);
+          persistLocal(settled.list);
         }
       }
 
@@ -264,6 +275,14 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       }
 
       retryAttempt.current = 0;
+      // Marcas de tarefas que já não existem não têm nada para enviar.
+      const here = new Set(tasksRef.current.map((t) => t.id));
+      clearDirty([...dirtyRef.current].filter((id) => !here.has(id)));
+      if (dirtyRef.current.size > 0 || pendingDeleteRef.current.size > 0) {
+        // Mudou alguma coisa durante o envio: vai a seguir.
+        flushTimer.current = setTimeout(() => void flushPendingRef.current(), 450);
+        return;
+      }
       setSyncStatus("synced");
       setSyncError("");
     } finally {
@@ -314,7 +333,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         if (pendingDeleteRef.current.size > 0 || localShift.changedIds.length > 0) scheduleFlush();
         return;
       }
-      const merged = purgeMocks(mergeTasks(localShift.tasks, r.tasks, pendingDeleteRef.current));
+      const merged = purgeMocks(mergeTasks(
+          dropDeletedElsewhere(localShift.tasks, r.tasks, dirtyRef.current),
+          r.tasks,
+          pendingDeleteRef.current,
+        ));
       const mergedShift = shiftOctoberTechTasks(merged);
       if (isPessoalPurgePending()) markPessoalPurged();
       persistLocal(mergedShift.tasks);
@@ -348,10 +371,19 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     await flushPending();
   }, [flushPending]);
 
+  /** Se a concluída se repete, junta já a seguinte. */
+  const withNext = useCallback((list: Task[], id: string): { list: Task[]; ids: string[] } => {
+    const done = list.find((t) => t.id === id);
+    const next = done ? nextOccurrence(done, todayYmd()) : null;
+    if (!next || list.some((t) => t.id === next.id)) return { list, ids: [id] };
+    return { list: [next, ...list], ids: [id, next.id] };
+  }, []);
+
   const add: TasksApi["add"] = useCallback(
     (draft) => {
       const title = draft.title.trim();
       if (!title) return { ok: false, reason: "Título obrigatório." };
+      const tasks = tasksRef.current;
       if (draft.focusToday && focusTodayCount(tasks, draft.entityId) >= MAX_FOCUS_TODAY) {
         return { ok: false, reason: `No máximo ${MAX_FOCUS_TODAY} prioridades «Hoje».` };
       }
@@ -359,11 +391,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       persist([created, ...tasks], [created.id]);
       return { ok: true, id: created.id };
     },
-    [persist, tasks],
+    [persist],
   );
 
   const setStatus: TasksApi["setStatus"] = useCallback(
     (id, status) => {
+      const tasks = tasksRef.current;
       const target = tasks.find((t) => t.id === id);
       if (!target) return { ok: false, reason: "Tarefa em falta." };
       if (
@@ -377,7 +410,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         };
       }
       const next = tasks.map((t) => (t.id === id ? touchTask({ ...t, status }) : t));
-      persist(next, [id]);
+      const closed = status === "feita" && target.status !== "feita";
+      const saved = closed ? withNext(next, id) : { list: next, ids: [id] };
+      persist(saved.list, saved.ids);
       if (status === "feita" && target.status !== "feita" && target.skillId) {
         notifyExperienceTaskDone({
           taskId: target.id,
@@ -388,19 +423,21 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       }
       return { ok: true };
     },
-    [persist, tasks],
+    [persist, withNext],
   );
 
   const setQuadrant: TasksApi["setQuadrant"] = useCallback(
     (id, quadrant) => {
+      const tasks = tasksRef.current;
       const next = tasks.map((t) => (t.id === id ? touchTask({ ...t, quadrant }) : t));
       persist(next, [id]);
     },
-    [persist, tasks],
+    [persist],
   );
 
   const toggleFocusToday: TasksApi["toggleFocusToday"] = useCallback(
     (id) => {
+      const tasks = tasksRef.current;
       const target = tasks.find((t) => t.id === id);
       if (!target) return { ok: false, reason: "Tarefa em falta." };
       if (!target.focusToday && focusTodayCount(tasks, target.entityId) >= MAX_FOCUS_TODAY) {
@@ -412,11 +449,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       persist(next, [id]);
       return { ok: true };
     },
-    [persist, tasks],
+    [persist],
   );
 
   const update: TasksApi["update"] = useCallback(
     (id, patch) => {
+      const tasks = tasksRef.current;
       const target = tasks.find((t) => t.id === id);
       if (!target) return { ok: false, reason: "Tarefa em falta." };
       if (
@@ -445,13 +483,17 @@ export function TasksProvider({ children }: { children: ReactNode }) {
               bundle: patch.bundle !== undefined ? patch.bundle.trim() : t.bundle,
               area: patch.area !== undefined ? patch.area : t.area,
               projectId: patch.projectId !== undefined ? patch.projectId.trim() : t.projectId,
+              phaseId: patch.phaseId !== undefined ? patch.phaseId.trim() : t.phaseId,
               skillId: patch.skillId !== undefined ? patch.skillId.trim() : t.skillId,
               subtasks:
                 patch.subtasks !== undefined ? normalizeSubtasks(patch.subtasks) : t.subtasks,
+              repeat: patch.repeat !== undefined ? patch.repeat : t.repeat,
             })
           : t,
       );
-      persist(next, [id]);
+      const closed = nextStatus === "feita" && target.status !== "feita";
+      const saved = closed ? withNext(next, id) : { list: next, ids: [id] };
+      persist(saved.list, saved.ids);
       if (nextStatus === "feita" && target.status !== "feita") {
         const skillId = (patch.skillId !== undefined ? patch.skillId : target.skillId).trim();
         if (skillId) {
@@ -466,16 +508,24 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       }
       return { ok: true };
     },
-    [persist, tasks],
+    [persist, withNext],
+  );
+
+  const restore: TasksApi["restore"] = useCallback(
+    (task) => {
+      if (tasksRef.current.some((t) => t.id === task.id)) return;
+      persist([touchTask(task), ...tasksRef.current], [task.id]);
+    },
+    [persist],
   );
 
   const remove: TasksApi["remove"] = useCallback(
     (id) => {
-      persistLocal(tasks.filter((t) => t.id !== id));
+      persistLocal(tasksRef.current.filter((t) => t.id !== id));
       markPendingDelete(id);
       scheduleFlush();
     },
-    [markPendingDelete, persistLocal, scheduleFlush, tasks],
+    [markPendingDelete, persistLocal, scheduleFlush],
   );
 
   const value = useMemo(
@@ -489,6 +539,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       toggleFocusToday,
       update,
       remove,
+      restore,
       pushNow,
     }),
     [
@@ -501,6 +552,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       toggleFocusToday,
       update,
       remove,
+      restore,
       pushNow,
     ],
   );

@@ -20,7 +20,7 @@ export function PwaUpdateBanner() {
         <p className="text-sm text-ink/70">Há uma versão nova do painel.</p>
         <button
           type="button"
-          className="border border-ink/20 px-3 py-1.5 text-[0.72rem] uppercase tracking-[0.12em] text-ink hover:border-ink hover:bg-ink hover:text-paper"
+          className="border border-ink/20 px-3 py-1.5 text-[0.82rem] text-ink hover:border-ink hover:bg-ink hover:text-paper"
           onClick={() => reload()}
         >
           Actualizar app

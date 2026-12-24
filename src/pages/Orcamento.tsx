@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   CUSTOM_BUDGET_METHOD_ID,
@@ -32,6 +32,7 @@ import type {
 } from "../domain/types";
 import { KzInput, Money } from "../ui/Money";
 import { Mark, PageHeader, Section, TotalRow } from "../ui/Page";
+import { PagedList } from "../ui/Pager";
 import { Select, type SelectOption } from "../ui/Select";
 
 const FREQ_OPTIONS: { value: IncomeFrequency; label: string }[] = [
@@ -102,6 +103,18 @@ function rulesEqual(a: BudgetRules, b: BudgetRules) {
   );
 }
 
+/** Percentagens escritas e ainda não guardadas: sobrevivem a mudar de página. */
+const DRAFT_KEY = "ph-orcamento-rascunho-v1";
+
+function readDraft(rules: BudgetRules): BudgetRules {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null") as BudgetRules | null;
+    return d && RULE_KEYS.every(([k]) => typeof d[k] === "number") ? d : rules;
+  } catch {
+    return rules;
+  }
+}
+
 function pickOpenBucket(state: AppState, rules: BudgetRules): BudgetBucket {
   for (const [bucket] of RULE_KEYS) {
     const g = budgetBucketGap(state, bucket, rules);
@@ -135,7 +148,7 @@ export function Orcamento() {
       })),
     [state],
   );
-  const [draft, setDraft] = useState<BudgetRules>(state.rules);
+  const [draft, setDraft] = useState<BudgetRules>(() => readDraft(state.rules));
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [entryRaw, setEntryRaw] = useState("");
   const [err, setErr] = useState("");
@@ -170,7 +183,11 @@ export function Orcamento() {
     [projects],
   );
 
+  // Só larga o rascunho quando as regras guardadas mudam mesmo (outro método, outro aparelho).
+  const savedRules = useRef(state.rules);
   useEffect(() => {
+    if (rulesEqual(savedRules.current, state.rules)) return;
+    savedRules.current = state.rules;
     setDraft(state.rules);
   }, [state.rules]);
 
@@ -185,6 +202,10 @@ export function Orcamento() {
   const u = allocatablePersonal(state);
   const planned = plannedIncomeTotal(state);
   const draftDirty = !rulesEqual(draft, state.rules);
+  useEffect(() => {
+    if (draftDirty) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    else localStorage.removeItem(DRAFT_KEY);
+  }, [draft, draftDirty]);
   /** Tecto e Kz seguem o que está escrito, mesmo antes da soma fechar em 100. */
   const ceilingRules = draft;
   const split = rulesOk(draft) ? splitSalary(planned, draft) : sliceByPct(planned, draft);
@@ -348,14 +369,14 @@ export function Orcamento() {
   return (
     <div className="page">
       <PageHeader title="Orçamento pessoal" mark="pine">
-        Fontes → percentagens → inventário → distribuir → bolsos. Regras de funcionamento em{" "}
+        Quanto entra, como se divide e em que bolso fica. As regras estão em{" "}
         <Link to="/definicao" className="border-b border-ink/25 hover:border-ink">
           Definição
         </Link>
-        . Custódia e empresa fora.
+        . Custódia e empresas não contam aqui.
       </PageHeader>
 
-      <dl className="mt-12 grid gap-8 border-y border-ink/12 py-8 sm:grid-cols-3">
+      <dl className="mt-6 grid gap-3 sm:grid-cols-3 sm:gap-4">
         <Status k="Liquidez própria" n={ownLiq} mark="pine" note="Exclui custódia (Lenu, Eduardo, …)." />
         <Status k="Nos bolsos" n={nosBolsos} mark="soft" />
         <Status
@@ -363,8 +384,88 @@ export function Orcamento() {
           n={u}
           mark={u > 1 ? "rust" : "pine"}
           note={u > 1 ? "Próprio sem bolso — Meter ou distribuir uma entrada." : "Tudo com função."}
+          live={u > 1}
         />
       </dl>
+
+      {draftDirty ? (
+        <div
+          role="status"
+          className="sticky top-2 z-20 mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-ink px-4 py-2 text-sm text-paper shadow-lg"
+        >
+          <span>
+            Percentagens por guardar{ok ? "" : ` · somam ${sumPct}%, têm de somar 100%`}. As contas
+            ainda usam as antigas.
+          </span>
+          <span className="flex gap-4">
+            <button
+              type="button"
+              className="min-h-10 underline underline-offset-4"
+              onClick={() => setDraft(state.rules)}
+            >
+              Descartar
+            </button>
+            <button
+              type="button"
+              className="min-h-10 font-semibold underline underline-offset-4 disabled:opacity-50"
+              disabled={!ok}
+              onClick={() => {
+                setRules(draft);
+                clearErr();
+              }}
+            >
+              Guardar
+            </button>
+          </span>
+        </div>
+      ) : null}
+
+      <Section
+        title="Resumo por bolso"
+        mark="pine"
+        hint="O que já listaste em cada um, face ao tecto do mês. Toca num para ver as linhas."
+      >
+        <ul className="grid gap-x-8 gap-y-1 sm:grid-cols-2">
+          {bucketSummaries.map(({ bucket, label, gap }) => {
+            const over = gap.hasLines && gap.gap > 1;
+            return (
+              <li key={bucket}>
+                <button
+                  type="button"
+                  className="w-full py-2.5 text-left hover:bg-wash"
+                  onClick={() => {
+                    setOpenBucket(bucket);
+                    document
+                      .getElementById("linhas-bolsos")
+                      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
+                >
+                  <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <span className="font-medium text-ink">
+                      {label} <span className="num font-normal text-ink/70">{ceilingRules[bucket]}%</span>
+                    </span>
+                    <span className={`num text-sm ${over ? "font-semibold text-rust" : "text-ink/75"}`}>
+                      {gap.hasLines ? `${kz(gap.planned, 0)} de ${kz(gap.ceiling, 0)}` : `tecto ${kz(gap.ceiling, 0)}`}
+                    </span>
+                  </span>
+                  <span className="mt-1.5 block">
+                    <CeilingBar planned={gap.planned} ceiling={gap.ceiling} hasLines={gap.hasLines} />
+                  </span>
+                  <span className={`block text-[0.82rem] ${over ? "text-rust" : "text-ink/70"}`}>
+                    {!gap.hasLines
+                      ? "Sem linhas"
+                      : over
+                        ? `Passa ${kz(gap.gap, 0)}`
+                        : gap.gap < -1
+                          ? `Sobram ${kz(-gap.gap, 0)}`
+                          : "No tecto"}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </Section>
 
       {/* 1 — Fontes */}
       <Section
@@ -409,7 +510,7 @@ export function Orcamento() {
                       options={FREQ_OPTIONS}
                     />
                   </label>
-                  <label className="flex items-center gap-2 pb-2 text-sm text-ink/60">
+                  <label className="flex items-center gap-2 pb-2 text-sm text-ink/75">
                     <input
                       type="checkbox"
                       checked={src.active}
@@ -497,7 +598,7 @@ export function Orcamento() {
                     </label>
                   )}
                   {freq !== "mensal" && freq !== "variavel" ? (
-                    <p className="pb-2 text-xs text-ink/45">
+                    <p className="pb-2 text-xs text-ink/70">
                       ≈ <Money n={eq} tone="mute" /> / mês
                     </p>
                   ) : null}
@@ -508,7 +609,7 @@ export function Orcamento() {
         </ul>
 
         <div className="mt-4 space-y-3 border border-ink/10 p-4">
-          <p className="text-[0.7rem] uppercase tracking-[0.14em] text-ink/40">Nova fonte</p>
+          <p className="text-[0.82rem] text-ink/65">Nova fonte</p>
           <div className="flex flex-wrap items-end gap-3">
             <label className="field-label min-w-[10rem] flex-1">
               Nome
@@ -617,7 +718,7 @@ export function Orcamento() {
               className={
                 methodId === m.id
                   ? "btn-ghost border-ink/25 bg-wash/80 text-ink"
-                  : "btn-ghost text-ink/50"
+                  : "btn-ghost text-ink/70"
               }
               onClick={() => {
                 const r = setBudgetMethod(m.id);
@@ -650,7 +751,7 @@ export function Orcamento() {
         <p className={`mt-4 text-sm ${ok ? "text-pine" : "text-rust"}`}>
           Soma {sumPct}%{ok ? " — fechado." : " — tem de ser 100%."}
           {draftDirty && ok ? (
-            <span className="text-ink/45"> · rascunho — guarda para activar na distribuição</span>
+            <span className="text-ink/70"> · rascunho — guarda para activar na distribuição</span>
           ) : null}
         </p>
         <button
@@ -669,6 +770,7 @@ export function Orcamento() {
 
       {/* 3 — Inventário (acordeão) */}
       <Section
+        id="linhas-bolsos"
         title="O que entra em cada %"
         mark="pine"
         hint={
@@ -682,23 +784,32 @@ export function Orcamento() {
             const open = openBucket === bucket;
             const draftLine = lineDrafts[bucket];
             return (
-              <div key={bucket}>
+              <div
+                key={bucket}
+                className={
+                  gap.hasLines && gap.gap > 1
+                    ? "rail-bad"
+                    : open
+                      ? "bg-wash px-3"
+                      : ""
+                }
+              >
                 <button
                   type="button"
                   className="flex w-full items-center gap-3 py-4 text-left"
                   aria-expanded={open}
                   onClick={() => setOpenBucket(bucket)}
                 >
-                  <span className="num w-4 shrink-0 text-xs text-ink/35">{open ? "−" : "+"}</span>
+                  <span className="num w-4 shrink-0 text-xs text-ink/65">{open ? "−" : "+"}</span>
                   <span className="min-w-0 flex-1">
                     <span className="text-sm font-medium text-ink">{label}</span>
-                    <span className="ml-2 text-xs text-ink/40">
+                    <span className="ml-2 text-xs text-ink/65">
                       {ceilingRules[bucket]}% · tecto {kz(gap.ceiling)}
                     </span>
                   </span>
                   <span
                     className={`shrink-0 text-xs ${
-                      !gap.hasLines ? "text-ink/40" : gap.gap > 1 ? "text-rust" : "text-pine"
+                      !gap.hasLines ? "text-ink/65" : gap.gap > 1 ? "text-rust" : "text-pine"
                     }`}
                   >
                     {gap.hasLines
@@ -715,8 +826,8 @@ export function Orcamento() {
 
                 {open ? (
                   <div className="pb-5 pl-7">
-                    <p className="mb-3 text-xs text-ink/40">{BUCKET_HINTS[bucket]}</p>
-                    <ul className="space-y-0">
+                    <p className="mb-3 text-xs text-ink/65">{BUCKET_HINTS[bucket]}</p>
+                    <PagedList className="space-y-0" label="Páginas das linhas">
                       {lines.map((line) => (
                         <li
                           key={line.id}
@@ -751,7 +862,7 @@ export function Orcamento() {
                               aria-label="Projecto da linha"
                             />
                           </label>
-                          <label className="flex items-center gap-2 pb-2 text-sm text-ink/60">
+                          <label className="flex items-center gap-2 pb-2 text-sm text-ink/75">
                             <input
                               type="checkbox"
                               checked={line.active}
@@ -762,7 +873,7 @@ export function Orcamento() {
                           {line.projectId ? (
                             <Link
                               to={`/projectos/${line.projectId}`}
-                              className="pb-2 text-xs text-ink/40 hover:text-ink"
+                              className="pb-2 text-xs text-ink/65 hover:text-ink"
                             >
                               Abrir
                             </Link>
@@ -780,7 +891,7 @@ export function Orcamento() {
                           </button>
                         </li>
                       ))}
-                    </ul>
+                    </PagedList>
 
                     <div className="mt-3 flex flex-wrap items-end gap-3">
                       <label className="field-label min-w-[10rem] flex-1">
@@ -846,7 +957,7 @@ export function Orcamento() {
               className={
                 openBucket === bucket
                   ? "btn-ghost border-ink/20 bg-wash/60 py-1 text-xs text-ink"
-                  : "btn-ghost py-1 text-xs text-ink/45"
+                  : "btn-ghost py-1 text-xs text-ink/70"
               }
               onClick={() => setOpenBucket(bucket)}
             >
@@ -858,12 +969,13 @@ export function Orcamento() {
 
       {/* 4 — Distribuir */}
       <Section
+        id="distribuir"
         title="Distribuir esta entrada"
         mark="pine"
         hint="Usa as regras já guardadas (não o rascunho). Não distribui o stock inteiro."
       >
         {draftDirty ? (
-          <p className="mb-4 text-sm text-rust">
+          <p className="rail-bad mb-4 py-1 text-sm text-rust">
             Há % em rascunho — guarda as regras acima, senão a distribuição usa o método antigo.
           </p>
         ) : null}
@@ -917,7 +1029,7 @@ export function Orcamento() {
             Distribuir esta entrada
           </button>
         </div>
-        <p className="mt-3 text-xs leading-relaxed text-ink/40">
+        <p className="mt-3 text-xs leading-relaxed text-ink/65">
           «O que falta» usa o alocável actual ({kz(u)}). O campo manual serve para valores parciais.
           Obrigações + despesas → operacional. Projectos só por Meter manual.
         </p>
@@ -935,7 +1047,7 @@ export function Orcamento() {
           </>
         }
       >
-        <ul className="space-y-0">
+        <PagedList className="space-y-0" label="Páginas dos bolsos">
           {state.envelopes.map((e) => {
             const saldo = envelopeOf(state, e.id);
             const gasto = envelopeSpentMes(state, e.id);
@@ -945,8 +1057,10 @@ export function Orcamento() {
                 className="flex flex-wrap items-end gap-4 border-b border-ink/[0.07] py-5 first:pt-0 last:border-0"
               >
                 <div className="min-w-[10rem] flex-1">
-                  <p className="text-sm font-medium text-ink">{e.name}</p>
-                  <p className="mt-0.5 text-xs text-ink/45">{e.purpose}</p>
+                  <p className="font-display text-base font-semibold tracking-tight text-ink">
+                    {e.name}
+                  </p>
+                  <p className="mt-0.5 text-xs text-ink/70">{e.purpose}</p>
                   <p className="mt-2 text-sm text-ink/70">
                     Saldo <Money n={saldo} />
                     {gasto > 0 ? (
@@ -980,7 +1094,7 @@ export function Orcamento() {
               </li>
             );
           })}
-        </ul>
+        </PagedList>
 
         <TotalRow label="Total bolsos" mark="pine">
           <Money n={nosBolsos} />
@@ -1044,22 +1158,24 @@ function Status({
   n,
   mark,
   note,
+  live,
 }: {
   k: string;
   n: number;
   mark: "pine" | "soft" | "rust";
   note?: string;
+  live?: boolean;
 }) {
   return (
-    <div>
+    <div className={live ? "stat-card stat-card-bad" : "stat-card"}>
       <dt className="eyebrow flex items-center gap-2">
         <Mark tone={mark} />
         {k}
       </dt>
       <dd className="mt-2">
-        <Money n={n} />
+        <Money n={n} medium />
       </dd>
-      {note ? <p className="mt-1.5 text-xs leading-relaxed text-ink/45">{note}</p> : null}
+      {note ? <p className="mt-1.5 text-xs leading-relaxed text-ink/70">{note}</p> : null}
     </div>
   );
 }

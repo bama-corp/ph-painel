@@ -44,7 +44,7 @@ export function experienciaRoadmapConfigured() {
   return Boolean((process.env.GROQ_API_KEY || "").trim());
 }
 
-function groqModel() {
+export function groqModel() {
   // llama-3.3-70b-versatile saiu do tier free/dev (2026-08-16).
   const id = (process.env.ASSIST_MODEL || "openai/gpt-oss-120b").trim();
   const groq = createGroq({

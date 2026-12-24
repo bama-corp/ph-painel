@@ -12,6 +12,9 @@ import {
 } from "../domain/tasks";
 import { dueUrgency, dueUrgencyClass, dueUrgencyLabel } from "../domain/tasksReview";
 import { Mark } from "./Page";
+import { PagedList } from "./Pager";
+
+const COLUMN_SIZE = 6;
 
 /** Tons do sistema (copper / pine / moss / rust / ink). */
 const TILE: Record<"fazer" | "agendar" | "delegar" | "eliminar" | "none", string> = {
@@ -77,11 +80,11 @@ export function KanbanBoard({ tasks, onMove, onSelect, selectedId }: Props) {
             <Mark tone="pine" />
             Quadro Kanban
           </p>
-          <p className="mt-2 text-sm text-ink/45">
+          <p className="mt-2 text-sm text-ink/70">
             Arrasta entre colunas. Cor = Eisenhower. Executar ≤{WIP_EXECUTAR_LIMIT} (WIP).
           </p>
         </div>
-        <ul className="flex flex-wrap gap-3 text-[0.65rem] uppercase tracking-[0.12em] text-ink/40">
+        <ul className="flex flex-wrap gap-3 text-[0.8rem] text-ink/65">
           {LEGEND.map(({ tone, label }) => (
             <li key={tone} className="flex items-center gap-1.5">
               <span className={`h-2 w-2 ${TILE[tone]}`} aria-hidden />
@@ -123,15 +126,15 @@ export function KanbanBoard({ tasks, onMove, onSelect, selectedId }: Props) {
                   <header className="border-b border-ink/15 px-2 py-3 text-center">
                     <p className="font-display text-[0.85rem] tracking-tight">{STATUS_LABEL[col]}</p>
                     <p
-                      className={`num mt-0.5 text-[0.65rem] ${
-                        isExec && wipFull ? "text-rust" : "text-ink/30"
+                      className={`num mt-0.5 text-[0.8rem] ${
+                        isExec && wipFull ? "text-rust" : "text-ink/60"
                       }`}
                     >
                       {isExec ? `${rows.length}/${WIP_EXECUTAR_LIMIT}` : rows.length}
                     </p>
                   </header>
 
-                  <ul className="flex min-h-[8rem] flex-col gap-2 px-2 py-3">
+                  <PagedList className="flex min-h-[8rem] flex-col gap-2 px-2 py-3" size={COLUMN_SIZE} compact label={`Páginas de ${STATUS_LABEL[col]}`}>
                     {rows.map((t) => {
                       const tone = t.quadrant || "none";
                       const selected = selectedId === t.id;
@@ -160,13 +163,13 @@ export function KanbanBoard({ tasks, onMove, onSelect, selectedId }: Props) {
                               }`}
                               aria-hidden
                             />
-                            <span className="line-clamp-2 text-[0.7rem] leading-snug text-ink/65 group-hover:text-ink">
-                              {t.focusToday ? <span className="mr-1 text-pine">●</span> : null}
+                            <span className="line-clamp-2 text-[0.82rem] leading-snug text-ink/65 group-hover:text-ink">
+                              {t.focusToday ? <span className="badge-hoje mr-1 align-middle">Hoje</span> : null}
                               {t.title}
                             </span>
                             {t.due ? (
                               <span
-                                className={`text-[0.58rem] uppercase tracking-[0.1em] ${dueUrgencyClass(dueUrgency(t.due))}`}
+                                className={`text-[0.72rem] ${dueUrgencyClass(dueUrgency(t.due))}`}
                               >
                                 {dueUrgencyLabel(dueUrgency(t.due))}
                                 {dueUrgency(t.due) === "later" || dueUrgency(t.due) === "soon"
@@ -174,7 +177,7 @@ export function KanbanBoard({ tasks, onMove, onSelect, selectedId }: Props) {
                                   : ""}
                               </span>
                             ) : t.entityId !== "pessoal" ? (
-                              <span className="text-[0.58rem] uppercase tracking-[0.1em] text-ink/30">
+                              <span className="text-[0.72rem] text-ink/60">
                                 {ENTITY[t.entityId]?.short ?? t.entityId}
                               </span>
                             ) : null}
@@ -182,7 +185,7 @@ export function KanbanBoard({ tasks, onMove, onSelect, selectedId }: Props) {
                         </motion.li>
                       );
                     })}
-                  </ul>
+                  </PagedList>
                 </section>
               );
             })}

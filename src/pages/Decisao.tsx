@@ -2,12 +2,37 @@ import { buildAlerts, buildDecisions, plannedIncomeTotal, splitSalary } from "..
 import { kz } from "../domain/money";
 import { useStore } from "../domain/store";
 import { Link } from "react-router-dom";
+import { AlertList } from "../ui/AlertList";
 import { Mark, PageHeader, Section, Sep } from "../ui/Page";
+
+/** Onde se resolve cada decisão. */
+const DECISION_LINK: Record<string, { to: string; label: string }> = {
+  ok: { to: "/eu", label: "Ver resumo" },
+  alocar: { to: "/orcamento", label: "Alocar agora" },
+  "reembolso-pds": { to: "/pds", label: "Abrir PDS" },
+  "divida-propria": { to: "/contas", label: "Abrir Contas" },
+  custodia: { to: "/contas", label: "Ver custódia" },
+  gastar: { to: "/orcamento", label: "Ver bolsos" },
+  investir: { to: "/orcamento", label: "Ver bolsos" },
+  "renda-gap": { to: "/movimentos", label: "Registar entrada" },
+  "linhas-obrigacoes": { to: "/orcamento", label: "Listar obrigações" },
+};
+
+function decisionLink(id: string, month: string) {
+  if (id === "acima") {
+    return { to: `/movimentos?mes=${month}&tipo=despesas`, label: "Ver despesas" };
+  }
+  return id.startsWith("tecto-")
+    ? { to: "/orcamento", label: "Ajustar tecto" }
+    : DECISION_LINK[id];
+}
 
 export function Decisao() {
   const { state } = useStore();
-  const decisions = buildDecisions(state);
-  const alerts = buildAlerts(state);
+  // «Alocar» já é a manchete do briefing.
+  const decisions = buildDecisions(state).filter((d) => d.id !== "alocar");
+  // O alocável já é a primeira decisão da fila.
+  const alerts = buildAlerts(state).filter((a) => a.id !== "unalloc");
   const planned = plannedIncomeTotal(state);
   const split = splitSalary(planned, state.rules);
   const sourceNames = (state.incomeSources ?? [])
@@ -23,59 +48,79 @@ export function Decisao() {
   return (
     <div className="page">
       <PageHeader title="O que faço com o dinheiro?">
-        Camada 4. Fila pelo teu estado — só o que importa agora, com regras + contas + dívidas.
+        As perguntas que importam hoje, respondidas com as tuas contas, dívidas e regras.
       </PageHeader>
 
-      <p className="mt-10 flex gap-3 border border-ink/12 bg-wash/50 p-4 text-sm leading-relaxed text-ink/55">
-        <Mark tone="copper" />
-        <span>
-          Com as tuas fontes activas
-          {sourceNames ? ` (${sourceNames})` : ""} — soma {kz(planned, 0)} — as regras partem assim:
-          obrigações {kz(split.obrigacoes)} · reserva {kz(split.reserva)} · investimento{" "}
-          {kz(split.investimento)} · despesas {kz(split.despesas)} · lazer {kz(split.lazer)}.{" "}
-          <Link to="/orcamento" className="border-b border-ink/25 hover:border-ink">
-            Fontes e regras
-          </Link>
-        </span>
-      </p>
-
-      <ol className="mt-14 space-y-0">
-        {decisions.map((d, i) => (
-          <li key={d.id} className="border-b border-ink/10 py-8 first:pt-0">
-            <p className="eyebrow flex items-center gap-2">
-              <Mark tone="soft" />
-              {String(i + 1).padStart(2, "0")} · {d.question}
-            </p>
-            <p className="mt-2 font-display text-[1.65rem] font-semibold leading-tight tracking-tight sm:text-[1.85rem]">
-              {d.answer}
-            </p>
-            <p className="mt-3 max-w-xl text-sm leading-relaxed text-ink/60">{d.detail}</p>
-          </li>
-        ))}
+      <ol className="mt-10 space-y-0">
+        {decisions.map((d) => {
+          const link = decisionLink(d.id, state.month);
+          return (
+            <li
+              key={d.id}
+              className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3 border-b border-ink/10 py-6"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="eyebrow flex flex-wrap items-center gap-2">
+                  <Mark tone="soft" />
+                  {d.question}
+                  {d.tone === "bad" ? <span className="badge-atrasado">Acção</span> : null}
+                  {d.tone === "warn" ? <span className="badge-aviso">Atenção</span> : null}
+                </p>
+                <p className="mt-2 font-display text-[1.2rem] font-semibold leading-tight tracking-tight sm:text-[1.35rem]">
+                  {d.answer}
+                </p>
+                <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink/75">{d.detail}</p>
+              </div>
+              {link ? (
+                <Link
+                  to={link.to}
+                  className="shrink-0 border-b border-ink/30 pb-px text-sm font-medium hover:border-ink sm:mt-6"
+                >
+                  {link.label}
+                </Link>
+              ) : null}
+            </li>
+          );
+        })}
       </ol>
 
       <Sep />
 
       <Section title="O sistema está a ver" className="mt-0">
-        <ul className="space-y-0">
-          {alerts.map((a) => (
-            <li
-              key={a.id}
-              className="flex gap-3 border-b border-ink/[0.07] py-3.5 text-sm leading-relaxed text-ink/70 last:border-0"
-            >
-              <Mark tone={a.tone === "bad" ? "ink" : a.tone === "warn" ? "copper" : "soft"} />
-              <span className="min-w-0 flex-1">
-                {a.href ? (
-                  <Link to={a.href} className="hover:text-ink">
-                    {a.text}
-                  </Link>
-                ) : (
-                  a.text
-                )}
-              </span>
-            </li>
+        <AlertList alerts={alerts} />
+      </Section>
+
+      <Sep />
+
+      <Section
+        title="Como se parte a renda"
+        mark="soft"
+        className="mt-0"
+        hint={
+          <>
+            {kz(planned, 0)} planeados{sourceNames ? ` · ${sourceNames}` : ""}.{" "}
+            <Link to="/orcamento" className="border-b border-ink/30 hover:border-ink">
+              Fontes e regras
+            </Link>
+          </>
+        }
+      >
+        <dl className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-5">
+          {(
+            [
+              ["Obrigações", split.obrigacoes],
+              ["Reserva", split.reserva],
+              ["Investimento", split.investimento],
+              ["Despesas", split.despesas],
+              ["Lazer", split.lazer],
+            ] as const
+          ).map(([label, n]) => (
+            <div key={label}>
+              <dt className="eyebrow">{label}</dt>
+              <dd className="num mt-1.5 text-lg font-semibold">{kz(n, 0)}</dd>
+            </div>
           ))}
-        </ul>
+        </dl>
       </Section>
     </div>
   );

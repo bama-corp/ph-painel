@@ -8,6 +8,7 @@ import {
   upsertProject,
   upsertProjectsBatch,
 } from "../../server/db.mjs";
+import { generateProjectStructure } from "../../server/projectStructure.mjs";
 
 function getOrigin(req) {
   return req.headers?.origin || req.headers?.Origin;
@@ -71,11 +72,44 @@ export default async function handler(req, res) {
     return;
   }
 
+  const slugParts = Array.isArray(req.query?.slug) ? req.query.slug.map(String) : [];
   const id = projectId(req);
 
   try {
     const sql = getTasksSql();
     await ensureTasksSchema(sql);
+
+    if (slugParts[1] === "estrutura" && slugParts[0] && req.method === "POST") {
+      const pid = slugParts[0];
+      let body = req.body;
+      if (typeof body === "string") body = JSON.parse(body || "{}");
+      const projects = await listProjects(sql);
+      const project = projects.find((p) => p.id === pid);
+      if (!project) {
+        json(res, 404, { error: "Projecto não encontrado." }, origin);
+        return;
+      }
+      const result = await generateProjectStructure({
+        project,
+        hint: body?.hint,
+      });
+      if (!result.ok) {
+        json(res, result.configured === false ? 503 : 502, { error: result.error }, origin);
+        return;
+      }
+      json(
+        res,
+        200,
+        {
+          ok: true,
+          source: result.source,
+          structure: result.structure,
+          warning: result.warning,
+        },
+        origin,
+      );
+      return;
+    }
 
     if (!id) {
       if (req.method === "GET") {

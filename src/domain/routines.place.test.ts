@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { blockFromTime, normalizeStartsAt, placeRoutine, routinePhase, type Routine, type Weekday } from "./routines";
+import {
+  blockFromTime,
+  layoutWeekday,
+  normalizeStartsAt,
+  placeRoutine,
+  routinePhase,
+  type Routine,
+  type Weekday,
+} from "./routines";
 import type { TaskDayBlock } from "./tasks";
 
 function routine(partial: {
@@ -8,6 +16,8 @@ function routine(partial: {
   weekday: Weekday;
   dayBlock?: TaskDayBlock;
   sortOrder?: number;
+  startsAt?: string;
+  timeboxMin?: number;
 }): Routine {
   return {
     id: partial.id,
@@ -15,8 +25,8 @@ function routine(partial: {
     title: partial.title,
     note: "",
     weekday: partial.weekday,
-    timeboxMin: 0,
-    startsAt: "",
+    timeboxMin: partial.timeboxMin ?? 0,
+    startsAt: partial.startsAt ?? "",
     dayBlock: partial.dayBlock ?? "manha",
     focusToday: false,
     active: true,
@@ -51,6 +61,7 @@ describe("placeRoutine", () => {
     const moved = next!.find((r) => r.id === "b");
     expect(moved?.weekday).toBe(2);
     expect(moved?.dayBlock).toBe("noite");
+    expect(moved?.startsAt).toBe("18:00");
     expect(moved?.sortOrder).toBe(0);
   });
 
@@ -72,6 +83,40 @@ describe("hora da rotina", () => {
     expect(blockFromTime("12:00")).toBe("tarde");
     expect(blockFromTime("18:00")).toBe("noite");
     expect(blockFromTime("")).toBe("");
+  });
+});
+
+describe("layoutWeekday", () => {
+  it("encadeia as horas pelo timebox", () => {
+    const list = [
+      routine({ id: "a", title: "A", weekday: 0, startsAt: "05:00", timeboxMin: 60, sortOrder: 0 }),
+      routine({ id: "b", title: "B", weekday: 0, startsAt: "05:00", timeboxMin: 90, sortOrder: 1 }),
+      routine({ id: "c", title: "C", weekday: 0, startsAt: "05:00", timeboxMin: 30, sortOrder: 2 }),
+    ];
+    const next = layoutWeekday(list, 0);
+    expect(next.map((r) => r.startsAt)).toEqual(["05:00", "06:00", "07:30"]);
+    expect(next.map((r) => r.dayBlock)).toEqual(["manha", "manha", "manha"]);
+  });
+
+  it("ao mudar a duração, as seguintes avançam", () => {
+    const list = [
+      routine({ id: "a", title: "A", weekday: 0, startsAt: "06:00", timeboxMin: 90, sortOrder: 0 }),
+      routine({ id: "b", title: "B", weekday: 0, startsAt: "07:30", timeboxMin: 30, sortOrder: 1 }),
+    ];
+    const stretched = list.map((r) => (r.id === "a" ? { ...r, timeboxMin: 120 } : r));
+    const next = layoutWeekday(stretched, 0, { fromId: "a" });
+    expect(next.find((r) => r.id === "a")?.startsAt).toBe("06:00");
+    expect(next.find((r) => r.id === "b")?.startsAt).toBe("08:00");
+  });
+
+  it("ao reordenar, as horas seguem a nova ordem", () => {
+    const list = [
+      routine({ id: "a", title: "A", weekday: 0, startsAt: "05:00", timeboxMin: 60, sortOrder: 0 }),
+      routine({ id: "b", title: "B", weekday: 0, startsAt: "06:00", timeboxMin: 90, sortOrder: 1 }),
+    ];
+    const next = placeRoutine(list, "a", { weekday: 0, dayBlock: "manha", index: 1 });
+    expect(next!.find((r) => r.id === "b")?.startsAt).toBe("05:00");
+    expect(next!.find((r) => r.id === "a")?.startsAt).toBe("06:30");
   });
 });
 

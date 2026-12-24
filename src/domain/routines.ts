@@ -91,6 +91,113 @@ export function blockFromTime(time: string): TaskDayBlock {
   return "noite";
 }
 
+const BLOCK_RANK: Record<TaskDayBlock, number> = {
+  manha: 0,
+  tarde: 1,
+  noite: 2,
+  "": 3,
+};
+
+export function defaultClockForBlock(block: TaskDayBlock): string {
+  if (block === "tarde") return "12:00";
+  if (block === "noite") return "18:00";
+  if (block === "") return "09:00";
+  return "05:00";
+}
+
+export function clockToMin(clock: string): number | null {
+  const s = normalizeStartsAt(clock);
+  if (!s) return null;
+  return Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
+}
+
+export function minToClock(total: number): string {
+  const t = Math.max(0, Math.min(23 * 60 + 59, Math.round(total)));
+  const h = Math.floor(t / 60);
+  const m = t % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+export function dayRoutineSequence(routines: Routine[], weekday: Weekday): Routine[] {
+  return routines
+    .filter((r) => r.weekday === weekday)
+    .sort(
+      (a, b) =>
+        BLOCK_RANK[a.dayBlock] - BLOCK_RANK[b.dayBlock] ||
+        a.sortOrder - b.sortOrder ||
+        (a.startsAt || "").localeCompare(b.startsAt || "") ||
+        a.title.localeCompare(b.title, "pt"),
+    );
+}
+
+/**
+ * Encadeia as horas do dia: cada faixa começa quando a anterior acaba.
+ * `fromId` = só a partir desta (duração / hora editada); o resto do dia segue.
+ */
+export function layoutWeekday(
+  routines: Routine[],
+  weekday: Weekday,
+  opts?: { fromId?: string },
+): Routine[] {
+  const seq = dayRoutineSequence(routines, weekday);
+  if (!seq.length) return routines;
+
+  let startIdx = 0;
+  if (opts?.fromId) {
+    const i = seq.findIndex((r) => r.id === opts.fromId);
+    if (i >= 0) startIdx = i;
+  }
+
+  let t: number;
+  if (opts?.fromId) {
+    const pinned = clockToMin(seq[startIdx].startsAt);
+    if (pinned !== null) t = pinned;
+    else if (startIdx === 0) t = clockToMin(defaultClockForBlock(seq[0].dayBlock)) ?? 5 * 60;
+    else {
+      const prev = seq[startIdx - 1];
+      t = (clockToMin(prev.startsAt) ?? 5 * 60) + (prev.timeboxMin > 0 ? prev.timeboxMin : 0);
+    }
+  } else {
+    const clocks = seq
+      .map((r) => clockToMin(r.startsAt))
+      .filter((n): n is number => n !== null);
+    t = clocks.length ? Math.min(...clocks) : clockToMin(defaultClockForBlock(seq[0].dayBlock)) ?? 5 * 60;
+  }
+
+  const assigned = seq.map((r, i) => {
+    if (i < startIdx) return r;
+    const startsAt = minToClock(t);
+    const dayBlock = blockFromTime(startsAt) || "noite";
+    t += r.timeboxMin > 0 ? r.timeboxMin : 0;
+    return { ...r, startsAt, dayBlock };
+  });
+
+  const counts: Record<string, number> = {};
+  const byId = new Map(
+    assigned.map((r) => {
+      const key = r.dayBlock || "_";
+      const sortOrder = counts[key] ?? 0;
+      counts[key] = sortOrder + 1;
+      return [r.id, { ...r, sortOrder }] as const;
+    }),
+  );
+
+  let changed = false;
+  const next = routines.map((r) => {
+    const n = byId.get(r.id);
+    if (!n) return r;
+    if (n.startsAt === r.startsAt && n.dayBlock === r.dayBlock && n.sortOrder === r.sortOrder) return r;
+    changed = true;
+    return touchRoutine({
+      ...r,
+      startsAt: n.startsAt,
+      dayBlock: n.dayBlock,
+      sortOrder: n.sortOrder,
+    });
+  });
+  return changed ? next : routines;
+}
+
 function normalizeWeekday(raw: unknown): Weekday | null {
   const n = typeof raw === "number" ? raw : Number(raw);
   if (!Number.isInteger(n) || n < 0 || n > 6) return null;
@@ -214,17 +321,21 @@ export function mergeRoutines(local: Routine[], remote: Routine[]): Routine[] {
   );
 }
 
+function byClock(a: Routine, b: Routine) {
+  return (
+    (a.startsAt || "99:99").localeCompare(b.startsAt || "99:99") ||
+    a.sortOrder - b.sortOrder ||
+    a.title.localeCompare(b.title, "pt")
+  );
+}
+
 export function routinesForWeekday(routines: Routine[], weekday: Weekday): Routine[] {
-  return routines
-    .filter((r) => r.active && r.weekday === weekday)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.title.localeCompare(b.title));
+  return routines.filter((r) => r.active && r.weekday === weekday).sort(byClock);
 }
 
 /** Todas as rotinas do dia (activas + pausadas) — para a grelha da UI. */
 export function routinesOfWeekday(routines: Routine[], weekday: Weekday): Routine[] {
-  return routines
-    .filter((r) => r.weekday === weekday)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.title.localeCompare(b.title));
+  return routines.filter((r) => r.weekday === weekday).sort(byClock);
 }
 
 export type RoutinePhase = "feito" | "agora" | "passou" | "a-seguir" | "sem-hora";
@@ -249,7 +360,7 @@ export function routinesInBlock(routines: Routine[], weekday: Weekday, dayBlock:
 
 /**
  * Move uma rotina para um dia e bloco, na posição `index` (0 = primeira).
- * Reescreve a ordem do bloco de destino. Devolve a mesma lista se nada mudou.
+ * Depois encadeia as horas do dia. Devolve a mesma lista se nada mudou.
  */
 export function placeRoutine(
   routines: Routine[],
@@ -265,16 +376,30 @@ export function placeRoutine(
   const index = Math.max(0, Math.min(target.index, dest.length));
   const ordered = [...dest.slice(0, index), moving, ...dest.slice(index)];
   const sortOf = new Map(ordered.map((r, i) => [r.id, i]));
+  const emptyDay = !routines.some((r) => r.id !== id && r.weekday === target.weekday);
+  const placedStart = emptyDay ? defaultClockForBlock(target.dayBlock) : moving.startsAt;
 
   let changed = false;
-  const next = routines.map((r) => {
+  let next = routines.map((r) => {
     const sortOrder = sortOf.get(r.id);
     if (sortOrder === undefined) return r;
     const weekday = r.id === id ? target.weekday : r.weekday;
     const dayBlock = r.id === id ? target.dayBlock : r.dayBlock;
-    if (r.weekday === weekday && r.dayBlock === dayBlock && r.sortOrder === sortOrder) return r;
+    const startsAt = r.id === id ? placedStart : r.startsAt;
+    if (
+      r.weekday === weekday &&
+      r.dayBlock === dayBlock &&
+      r.sortOrder === sortOrder &&
+      r.startsAt === startsAt
+    ) {
+      return r;
+    }
     changed = true;
-    return touchRoutine({ ...r, weekday, dayBlock, sortOrder });
+    return touchRoutine({ ...r, weekday, dayBlock, sortOrder, startsAt });
   });
-  return changed ? next : routines;
+  if (!changed) return routines;
+
+  next = layoutWeekday(next, target.weekday);
+  if (moving.weekday !== target.weekday) next = layoutWeekday(next, moving.weekday);
+  return next;
 }

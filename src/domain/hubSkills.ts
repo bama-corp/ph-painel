@@ -1,5 +1,7 @@
 /** Skills na Hub — atalhos a apps externas (fora do AppState financeiro). */
 
+import { notifyPrefsSaved } from "./cloudPrefs";
+
 export const HUB_SKILLS_KEY = "ph-hub-skills-v1";
 
 export type HubSkill = {
@@ -72,6 +74,7 @@ export function loadSkills(storage: Storage = localStorage): HubSkill[] {
 
 export function saveSkills(skills: HubSkill[], storage: Storage = localStorage): void {
   storage.setItem(HUB_SKILLS_KEY, JSON.stringify(skills));
+  notifyPrefsSaved();
 }
 
 export function addSkill(

@@ -46,6 +46,8 @@ export function DayBoard({
 }: Props) {
   const [dragOver, setDragOver] = useState<TaskDayBlock | "unset" | null>(null);
   const unset = focusTasks.filter((t) => !t.dayBlock);
+  const hour = new Date().getHours();
+  const liveBand: Exclude<TaskDayBlock, ""> = hour < 12 ? "manha" : hour < 18 ? "tarde" : "noite";
 
   function onDragStart(e: DragEvent, id: string) {
     e.dataTransfer.setData("text/task-id", id);
@@ -67,19 +69,19 @@ export function DayBoard({
             <Mark tone="pine" />
             Vista do dia · time blocking
           </p>
-          <p className="mt-2 max-w-xl text-sm text-ink/45">
+          <p className="mt-2 max-w-xl text-sm text-ink/70">
             Encaixa a prioridade do dia (TCC, inglês ou ISPTEC) em manhã (06–12), tarde (13–18) ou noite
             (19–21). Arrasta entre faixas. A barra mostra carga vs capacidade do bloco.
           </p>
         </div>
-        <p className="num text-sm text-ink/40">
+        <p className="num text-sm text-ink/65">
           {focusTasks.length}/{MAX_FOCUS_TODAY}
           {focusSlotsLeft > 0 ? ` · +${focusSlotsLeft}` : ""}
         </p>
       </div>
 
       {focusTasks.length === 0 ? (
-        <p className="mt-8 flex items-center gap-2.5 text-sm text-ink/45">
+        <p className="mt-8 flex items-center gap-2.5 text-sm text-ink/70">
           <Mark tone="soft" />
           Ainda sem «Hoje». Marca prioridades na Revisão ou no Kanban.
         </p>
@@ -100,9 +102,9 @@ export function DayBoard({
               <p className="eyebrow mb-2 flex items-center gap-2">
                 <Mark tone="soft" />
                 Por encaixar
-                <span className="num text-ink/30">{unset.length}</span>
+                <span className="num text-ink/60">{unset.length}</span>
               </p>
-              <p className="mb-3 text-[0.8rem] text-ink/40">
+              <p className="mb-3 text-[0.8rem] text-ink/65">
                 Arrasta para uma faixa — senão o bloco fica desprotegido.
               </p>
               <ul className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
@@ -134,7 +136,7 @@ export function DayBoard({
                     key={band.id}
                     className={`min-h-[14rem] border-ink/15 p-3 sm:p-4 ${
                       i > 0 ? "border-t lg:border-t-0 lg:border-l" : ""
-                    } ${overCol ? "bg-wash/50" : ""}`}
+                    } ${overCol ? "bg-wash" : ""} ${band.id === liveBand ? "now-live-quiet" : ""}`}
                     onDragOver={(e) => {
                       e.preventDefault();
                       setDragOver(band.id);
@@ -149,14 +151,15 @@ export function DayBoard({
                     <p className="eyebrow flex items-center gap-2">
                       <Mark tone={band.tone} />
                       {DAY_BLOCK_LABEL[band.id]}
-                      <span className="num text-ink/30">{rows.length}</span>
+                      {band.id === liveBand ? <span className="badge-now">Agora</span> : null}
+                      <span className="num text-ink/60">{rows.length}</span>
                     </p>
-                    <p className="mt-1 text-[0.72rem] text-ink/40">
+                    <p className="mt-1 text-[0.82rem] text-ink/65">
                       {band.clock} · {band.sub}
                     </p>
 
                     <div className="mt-3">
-                      <div className="flex justify-between text-[0.65rem] uppercase tracking-[0.1em] text-ink/35">
+                      <div className="flex justify-between text-[0.8rem] text-ink/65">
                         <span>
                           {used}′ / {band.capacity}′
                         </span>
@@ -186,7 +189,7 @@ export function DayBoard({
                         </motion.li>
                       ))}
                       {rows.length === 0 ? (
-                        <li className="border border-dashed border-ink/12 px-2.5 py-6 text-center text-sm text-ink/30">
+                        <li className="border border-dashed border-ink/12 px-2.5 py-6 text-center text-sm text-ink/60">
                           Solta aqui
                         </li>
                       ) : null}
@@ -220,12 +223,12 @@ function DayChip({
       draggable
       onDragStart={(e) => onDragStart(e, task.id)}
       onClick={() => onSelect(task)}
-      className={`w-full border border-ink/12 bg-wash/40 px-2.5 py-2.5 text-left transition-colors hover:border-ink/25 ${
-        selected ? "border-ink/40" : ""
+      className={`w-full border border-ink/15 bg-wash px-2.5 py-2.5 text-left transition-colors hover:border-ink/40 ${
+        selected ? "border-live shadow-[inset_0_0_0_1px_rgb(var(--live))]" : ""
       }`}
     >
       <span className="line-clamp-2 text-sm leading-snug text-ink/80">{task.title}</span>
-      <span className="mt-1.5 flex flex-wrap gap-x-2 text-[0.65rem] uppercase tracking-[0.1em] text-ink/35">
+      <span className="mt-1.5 flex flex-wrap gap-x-2 text-[0.8rem] text-ink/65">
         <span className="num">{mins}′</span>
         {task.quadrant ? <span>{task.quadrant}</span> : null}
       </span>

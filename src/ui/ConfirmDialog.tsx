@@ -92,7 +92,7 @@ function ConfirmSheet({
         aria-describedby={pending.body ? bodyId : undefined}
         className="relative w-full max-w-md border border-ink/15 bg-paper px-5 py-5 shadow-[0_22px_60px_rgb(var(--ink)/0.2)]"
       >
-        <p className="flex items-center gap-2 text-[0.65rem] uppercase tracking-[0.16em] text-ink/45">
+        <p className="flex items-center gap-2 text-[0.8rem] text-ink/70">
           <Mark tone={danger ? "rust" : "copper"} />
           {pending.eyebrow ?? "Confirmar"}
         </p>
@@ -100,7 +100,7 @@ function ConfirmSheet({
           {pending.title}
         </h2>
         {pending.body ? (
-          <p id={bodyId} className="mt-2 text-sm leading-relaxed text-ink/60">
+          <p id={bodyId} className="mt-2 text-sm leading-relaxed text-ink/75">
             {pending.body}
           </p>
         ) : null}

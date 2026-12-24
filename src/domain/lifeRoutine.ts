@@ -346,6 +346,14 @@ export function obsoleteLifeRoutineIds(existing: Routine[]): string[] {
     .map((r) => r.id);
 }
 
+/** Outro aparelho já montou esta rotina na nuvem: aqui não se repõem as horas originais. */
+export function lifeRoutineSeededRemotely(remote: Routine[]): boolean {
+  return (
+    remote.some((r) => r.id.startsWith(LIFE_ROUTINE_ID_PREFIX)) &&
+    obsoleteLifeRoutineIds(remote).length === 0
+  );
+}
+
 export function markLifeRoutineSeeded() {
   try {
     localStorage.setItem(LIFE_ROUTINE_VER_KEY, String(LIFE_ROUTINE_SEED_VER));

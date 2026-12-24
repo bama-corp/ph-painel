@@ -46,7 +46,11 @@ export function Cw() {
         entity="cw"
         extra={
           july > 0 ? (
-            <Stat label="Faturação julho (por classificar)" n={july} mark="soft" />
+            <Stat
+              label="Faturação julho (por classificar)"
+              n={july}
+              mark="soft"
+            />
           ) : undefined
         }
       />
@@ -67,6 +71,7 @@ export function Cw() {
       <CompanyRecentMoves entity="cw" />
 
       <Section
+        id="receita"
         title={`De onde vem a receita · ${monthLabel(detailMonth)}`}
         mark={meta.tone}
         hint={
@@ -76,7 +81,7 @@ export function Cw() {
         }
       >
         {!viewingPanelMonth && panelReceita === 0 ? (
-          <p className="mb-4 text-sm text-ink/55">
+          <p className="mb-4 text-sm text-ink/75">
             Mês do painel sem faturação.{" "}
             <button
               type="button"
@@ -86,7 +91,7 @@ export function Cw() {
               Mudar o mês do painel para {monthLabel(detailMonth)}
             </button>
             {otherMonths.length > 0 ? (
-              <span className="text-ink/40">
+              <span className="text-ink/65">
                 {" "}
                 · outros:{" "}
                 {otherMonths.map((m, i) => (
@@ -107,8 +112,16 @@ export function Cw() {
         ) : null}
         <ul>
           {CW_CATS.map((c) => (
-            <li key={c.id} className="ledger-row">
-              <span className="text-ink/65">{c.label}</span>
+            <li
+              key={c.id}
+              className="ledger-row"
+            >
+              <span className="text-ink/65">
+                {c.label}
+                {c.id === "por_classificar" && cats[c.id] > 0 ? (
+                  <span className="badge-aviso ml-2 align-middle">Por resolver</span>
+                ) : null}
+              </span>
               <Money
                 n={cats[c.id]}
                 tone={c.id === "por_classificar" && cats[c.id] > 0 ? "out" : "plain"}
@@ -133,7 +146,7 @@ export function Cw() {
         hint="Só conta despesas/pró-labore já no Registo deste mês — não os custos recorrentes."
       >
         {costsTotal === 0 ? (
-          <p className="mb-4 text-sm text-ink/55">
+          <p className="mb-4 text-sm text-ink/75">
             Ainda não há movimentos de custo em {monthLabel(detailMonth)}. Isto não é um erro: o
             inventário planeado ({kz(planned)}) está em «Custos recorrentes» abaixo — só entra aqui
             quando registas a saída no mês.
@@ -161,7 +174,7 @@ export function Cw() {
           <Money n={costsTotal} />
         </TotalRow>
         {planned > 0 ? (
-          <p className="mt-3 text-xs text-ink/40">
+          <p className="mt-3 text-xs text-ink/65">
             Planeado (recorrentes): {kz(planned)}
             {costsTotal === 0
               ? " — por registar neste mês."

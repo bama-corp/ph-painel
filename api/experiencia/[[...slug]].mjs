@@ -13,6 +13,7 @@ import {
   generatePortfolioRoadmap,
   generateSkillMarcos,
 } from "../../server/experiencia-roadmap.mjs";
+import { generateLesson } from "../../server/licoes.mjs";
 import {
   getCatalogPages,
   getOfficialRoadmap,
@@ -243,10 +244,30 @@ async function handleMarcos(req, res, origin) {
   );
 }
 
+async function handleLicao(req, res, origin) {
+  if (req.method !== "POST") {
+    json(res, 405, { error: "Method not allowed" }, origin);
+    return;
+  }
+  const auth = authorize(req);
+  if (!auth.ok) {
+    json(res, auth.status, { error: auth.error }, origin);
+    return;
+  }
+  let body = req.body;
+  if (typeof body === "string") body = JSON.parse(body || "{}");
+  const result = await generateLesson({ subject: body?.subject, seen: body?.seen });
+  if (!result.ok) {
+    json(res, result.configured === false ? 503 : 502, { error: result.error }, origin);
+    return;
+  }
+  json(res, 200, { ok: true, lesson: result.lesson }, origin);
+}
+
 /**
  * Uma única Serverless Function para toda a Experiência (limite Hobby = 12).
  * GET|PUT /api/experiencia · PUT|DELETE /api/experiencia/:id
- * GET|POST roadmap|marcos · GET|POST catalog (+ ?item=slug|sync)
+ * GET|POST roadmap|marcos · POST licao · GET|POST catalog (+ ?item=slug|sync)
  */
 export default async function handler(req, res) {
   const origin = getOrigin(req);
@@ -271,6 +292,10 @@ export default async function handler(req, res) {
     }
     if (id === "marcos") {
       await handleMarcos(req, res, origin);
+      return;
+    }
+    if (id === "licao") {
+      await handleLicao(req, res, origin);
       return;
     }
   } catch (e) {

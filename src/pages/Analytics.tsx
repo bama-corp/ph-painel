@@ -57,11 +57,19 @@ function Bar({
   );
 }
 
+const STATUS_RANK: Record<KpiStatus, number> = { bad: 0, warn: 1, ok: 2 };
+
+const CARD_EDGE: Record<KpiStatus, string> = {
+  bad: "border-t-[3px] border-t-rust",
+  warn: "border-t-[3px] border-t-[rgb(var(--amber))]",
+  ok: "",
+};
+
 function ExecCard({ card }: { card: ExecutiveCard }) {
   return (
     <Link
       to={card.href}
-      className="block border border-ink/10 p-4 transition-colors hover:border-ink/25"
+      className={`block border border-ink/10 bg-wash p-4 transition-colors hover:border-ink/40 ${CARD_EDGE[card.status]}`}
     >
       <div className="flex items-start justify-between gap-2">
         <p className="eyebrow flex items-center gap-2">
@@ -69,7 +77,7 @@ function ExecCard({ card }: { card: ExecutiveCard }) {
           {card.title}
         </p>
         <span
-          className={`text-[0.65rem] uppercase tracking-[0.12em] ${
+          className={`text-[0.8rem] ${
             card.status === "ok"
               ? "text-pine"
               : card.status === "warn"
@@ -77,25 +85,39 @@ function ExecCard({ card }: { card: ExecutiveCard }) {
                 : "text-rust"
           }`}
         >
-          {statusLabel(card.status)}
+          {card.status === "ok" ? (
+            statusLabel(card.status)
+          ) : card.status === "warn" ? (
+            <span className="badge-aviso">{statusLabel(card.status)}</span>
+          ) : (
+            <span className="badge-atrasado">{statusLabel(card.status)}</span>
+          )}
         </span>
       </div>
       <div className="mt-3">
-        <Money n={card.value} />
+        <Money n={card.value} tone={card.value < -0.001 ? "out" : undefined} medium />
       </div>
       {card.secondary !== undefined ? (
-        <p className="mt-1 text-[0.7rem] text-ink/45">
-          {card.secondaryLabel ?? "sec."}{" "}
-          <Money n={card.secondary} tone="mute" />
+        <p className="mt-1 text-[0.82rem] text-ink/70">
+          {card.secondaryIsCount ? (
+            <>
+              <span className="num font-semibold text-rust">{card.secondary}</span>{" "}
+              {card.secondaryLabel}
+            </>
+          ) : (
+            <>
+              {card.secondaryLabel ?? "sec."} <Money n={card.secondary} tone="mute" />
+            </>
+          )}
         </p>
       ) : null}
-      {card.delta !== undefined && card.delta !== null ? (
-        <p className="mt-1 text-[0.7rem] text-ink/40">
+      {card.delta !== undefined && card.delta !== null && Math.abs(card.delta) > 0.001 ? (
+        <p className="mt-1 text-[0.82rem] text-ink/65">
           Δ <Money n={card.delta} tone={card.delta >= 0 ? "in" : "out"} />
         </p>
       ) : null}
-      {card.note ? <p className="mt-1 text-[0.65rem] text-ink/35">{card.note}</p> : null}
-      <p className="mt-3 text-[0.78rem] leading-snug text-ink/55">{card.decision}</p>
+      {card.note ? <p className="mt-1 text-[0.8rem] text-ink/65">{card.note}</p> : null}
+      <p className="mt-3 text-[0.86rem] leading-snug text-ink/75">{card.decision}</p>
     </Link>
   );
 }
@@ -103,7 +125,11 @@ function ExecCard({ card }: { card: ExecutiveCard }) {
 export function Analytics() {
   const { state } = useStore();
   const companies = visibleCompanies(state);
-  const cards = buildExecutiveCards(state);
+  // O que exige acção primeiro.
+  const cards = [...buildExecutiveCards(state)].sort(
+    (a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status],
+  );
+  const badCount = cards.filter((c) => c.status === "bad").length;
   const close = monthCloseChecklist(state);
   const flow = personalFlowSeries(state, SERIES_MONTHS);
   const matrix = companiesMonthMatrix(state);
@@ -134,7 +160,9 @@ export function Analytics() {
       <Section
         title="Executivo"
         mark="pine"
-        hint="Até 12 cartões. Verde = ok · cobre = atenção · ferrugem = acção. Clica para ir à área."
+        hint={`${
+          badCount > 0 ? `${badCount} a pedir acção, primeiro.` : "Nada a pedir acção."
+        } Clica num cartão para ir à área.`}
         className="mt-12"
       >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -165,13 +193,13 @@ export function Analytics() {
                 <div>
                   <p className="text-sm text-ink/80">{item.label}</p>
                   {item.detail ? (
-                    <p className="mt-0.5 text-[0.7rem] text-ink/40">{item.detail}</p>
+                    <p className="mt-0.5 text-[0.82rem] text-ink/65">{item.detail}</p>
                   ) : null}
                 </div>
               </div>
               <Link
                 to={item.href}
-                className="shrink-0 text-xs text-ink/45 hover:text-ink border-b border-ink/15 hover:border-ink"
+                className="shrink-0 text-xs text-ink/70 hover:text-ink border-b border-ink/15 hover:border-ink"
               >
                 {item.ok ? "Ver" : "Resolver"}
               </Link>
@@ -188,10 +216,19 @@ export function Analytics() {
       >
         <ul className="space-y-5">
           {flow.map((p) => (
-            <li key={p.month} className="grid gap-2 sm:grid-cols-[7.5rem_1fr]">
-              <p className="text-sm text-ink/55">{p.label}</p>
+            <li
+              key={p.month}
+              className="grid gap-2 sm:grid-cols-[9rem_1fr]"
+            >
+              <p
+                className={`text-sm ${
+                  p.month === state.month ? "font-semibold text-ink" : "text-ink/75"
+                }`}
+              >
+                {p.label}
+              </p>
               <div className="space-y-2">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-ink/45">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-ink/70">
                   <span>
                     Entradas <Money n={p.entradas} tone="in" />
                   </span>
@@ -216,10 +253,46 @@ export function Analytics() {
         hint="Caixa · receita/despesa · lucro registado vs esperado · C/C dono."
         className="mt-14"
       >
-        <div className="overflow-x-auto">
+        <ul className="space-y-3 sm:hidden">
+          {matrix.map((row) => (
+            <li key={row.entityId} className="border border-ink/10 bg-wash p-4">
+              <Link
+                to={ENTITY[row.entityId]?.path ?? `/e/${row.entityId}`}
+                className="font-display text-[1.05rem] font-semibold text-ink underline-offset-4 hover:underline"
+              >
+                {entityShort(row.entityId)}
+              </Link>
+              <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2.5 text-[0.95rem]">
+                {(
+                  [
+                    ["Caixa", row.caixa, undefined],
+                    ["Receita", row.receita, "in"],
+                    ["Despesas", row.desp, "out"],
+                    ["Lucro registado", row.lucroRegistado, row.lucroRegistado >= 0 ? "in" : "out"],
+                    ["Lucro esperado", row.lucroEsperado, row.lucroEsperado >= 0 ? undefined : "out"],
+                    ["C/C dono", row.ownerDue, undefined],
+                  ] as const
+                ).map(([label, n, tone]) => (
+                  <div key={label} className="min-w-0">
+                    <dt className="text-[0.8rem] text-ink/70">{label}</dt>
+                    <dd>
+                      <Money n={n} tone={tone} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {row.porRegistar > 1 ? (
+                <p className="mt-2 text-[0.82rem] text-rust">
+                  Por registar {row.porRegistar.toLocaleString("pt-PT")} Kz
+                </p>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto sm:block">
           <table className="w-full min-w-[40rem] text-left text-sm">
             <thead>
-              <tr className="border-b border-ink/12 text-[0.65rem] uppercase tracking-[0.12em] text-ink/40">
+              <tr className="border-b border-ink/12 text-[0.8rem] text-ink/65">
                 <th className="py-2 pr-3 font-medium">Empresa</th>
                 <th className="py-2 pr-3 font-medium text-right">Caixa</th>
                 <th className="py-2 pr-3 font-medium text-right">Receita</th>
@@ -231,7 +304,10 @@ export function Analytics() {
             </thead>
             <tbody>
               {matrix.map((row) => (
-                <tr key={row.entityId} className="border-b border-ink/[0.07]">
+                <tr
+                  key={row.entityId}
+                  className="border-b border-ink/[0.07]"
+                >
                   <td className="py-3 pr-3">
                     <Link
                       to={ENTITY[row.entityId]?.path ?? `/e/${row.entityId}`}
@@ -240,7 +316,7 @@ export function Analytics() {
                       {entityShort(row.entityId)}
                     </Link>
                     {row.porRegistar > 1 ? (
-                      <p className="mt-0.5 text-[0.65rem] text-rust/80">
+                      <p className="mt-0.5 text-[0.8rem] text-rust/80">
                         Por registar {row.porRegistar.toLocaleString("pt-PT")} Kz
                       </p>
                     ) : null}
@@ -268,7 +344,7 @@ export function Analytics() {
             </tbody>
           </table>
         </div>
-        <TotalRow label="Total empresas (mês)" mark="copper" className="mt-6">
+        <TotalRow label="Total empresas (mês)" mark="copper" className="mt-6 flex-wrap">
           <span className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-sm">
             <span>
               caixa <Money n={matrixTot.caixa} />
@@ -291,10 +367,19 @@ export function Analytics() {
       >
         <ul className="space-y-5">
           {revenue.map((p) => (
-            <li key={p.month} className="grid gap-2 sm:grid-cols-[7.5rem_1fr]">
-              <p className="text-sm text-ink/55">{p.label}</p>
+            <li
+              key={p.month}
+              className="grid gap-2 sm:grid-cols-[9rem_1fr]"
+            >
+              <p
+                className={`text-sm ${
+                  p.month === state.month ? "font-semibold text-ink" : "text-ink/75"
+                }`}
+              >
+                {p.label}
+              </p>
               <div>
-                <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2 text-xs text-ink/45">
+                <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2 text-xs text-ink/70">
                   <span>
                     Total <Money n={p.total} />
                   </span>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../domain/authStore";
 import {
@@ -9,11 +9,14 @@ import {
 } from "../domain/companies";
 import { KIND_LABEL, liquidityByEntity } from "../domain/engine";
 import { navLinksFor, redirectIfHiddenCompany, visibleCompanies } from "../domain/labels";
+import { downloadBackup } from "../domain/backup";
 import { formatOfflineBytes, formatOfflineWhen } from "../domain/offline";
-import { monthLabel, parseKzInput } from "../domain/money";
+import { parseKzInput } from "../domain/money";
 import { useStore } from "../domain/store";
 import type { CompanyId, EntityId } from "../domain/types";
+import { financeBrief, financeSignals, longDatePt } from "../domain/briefing";
 import { AssistenteFab } from "../pages/Assistente";
+import { Briefing, NavSignal, useNow } from "./Briefing";
 import { useConfirm } from "./ConfirmDialog";
 
 function SyncBadge() {
@@ -26,7 +29,6 @@ function SyncBadge() {
     offlineLog,
     refreshOffline,
     state,
-    downloadJson,
   } = useStore();
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -51,7 +53,7 @@ function SyncBadge() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  if (!ready) return <span className="text-ink/35">A carregar BD…</span>;
+  if (!ready) return <span className="text-ink/65">A carregar BD…</span>;
   const label =
     syncStatus === "synced"
       ? "Neon · sync"
@@ -85,43 +87,43 @@ function SyncBadge() {
           aria-label="Versão offline"
         >
           <p className="font-display text-[0.95rem] tracking-tight text-ink">Offline local</p>
-          <p className="mt-1 text-[0.72rem] leading-snug text-ink/50">
+          <p className="mt-1 text-[0.82rem] leading-snug text-ink/70">
             Cada movimento grava já no browser. A BD (Neon) sincroniza a seguir.
           </p>
 
-          <dl className="mt-3 space-y-1.5 text-[0.72rem]">
+          <dl className="mt-3 space-y-1.5 text-[0.82rem]">
             <div className="flex justify-between gap-3">
-              <dt className="text-ink/40">Última gravação</dt>
+              <dt className="text-ink/65">Última gravação</dt>
               <dd className="text-right text-ink/75">
                 {formatOfflineWhen(offlineMeta.lastWriteAt)}
               </dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-ink/40">Tamanho</dt>
+              <dt className="text-ink/65">Tamanho</dt>
               <dd className="num text-ink/75">{formatOfflineBytes(offlineMeta.bytes)}</dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-ink/40">Movimentos</dt>
+              <dt className="text-ink/65">Movimentos</dt>
               <dd className="num text-ink/75">{offlineMeta.movements}</dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-ink/40">Sync</dt>
+              <dt className="text-ink/65">Sync</dt>
               <dd className="text-ink/75">{label}</dd>
             </div>
           </dl>
 
           {offlineMeta.lastOccurrence ? (
             <div className="mt-3 border-t border-ink/8 pt-2.5">
-              <p className="text-[0.62rem] font-medium uppercase tracking-[0.14em] text-ink/35">
+              <p className="text-[0.74rem] font-medium text-ink/65">
                 Última ocorrência
               </p>
               <p className="mt-1 text-[0.82rem] text-ink">{offlineMeta.lastOccurrence.label}</p>
               {offlineMeta.lastOccurrence.detail ? (
-                <p className="mt-0.5 text-[0.7rem] text-ink/45">
+                <p className="mt-0.5 text-[0.82rem] text-ink/70">
                   {offlineMeta.lastOccurrence.detail}
                 </p>
               ) : null}
-              <p className="mt-0.5 text-[0.65rem] text-ink/35">
+              <p className="mt-0.5 text-[0.8rem] text-ink/65">
                 {formatOfflineWhen(offlineMeta.lastOccurrence.at)}
               </p>
             </div>
@@ -129,14 +131,14 @@ function SyncBadge() {
 
           {offlineLog.length > 0 ? (
             <div className="mt-3 border-t border-ink/8 pt-2.5">
-              <p className="text-[0.62rem] font-medium uppercase tracking-[0.14em] text-ink/35">
+              <p className="text-[0.74rem] font-medium text-ink/65">
                 Histórico offline
               </p>
               <ul className="mt-1.5 max-h-36 space-y-1.5 overflow-y-auto">
                 {offlineLog.slice(0, 12).map((o) => (
-                  <li key={o.id} className="text-[0.72rem] leading-snug">
+                  <li key={o.id} className="text-[0.82rem] leading-snug">
                     <span className="text-ink/80">{o.label}</span>
-                    <span className="mt-0.5 block text-[0.62rem] text-ink/35">
+                    <span className="mt-0.5 block text-[0.74rem] text-ink/65">
                       {formatOfflineWhen(o.at)}
                     </span>
                   </li>
@@ -147,16 +149,16 @@ function SyncBadge() {
 
           {lastMoves.length > 0 ? (
             <div className="mt-3 border-t border-ink/8 pt-2.5">
-              <p className="text-[0.62rem] font-medium uppercase tracking-[0.14em] text-ink/35">
+              <p className="text-[0.74rem] font-medium text-ink/65">
                 No snapshot actual
               </p>
               <ul className="mt-1.5 space-y-1">
                 {lastMoves.map((m) => (
-                  <li key={m.id} className="flex justify-between gap-2 text-[0.72rem]">
+                  <li key={m.id} className="flex justify-between gap-2 text-[0.82rem]">
                     <span className="truncate text-ink/70">
                       {KIND_LABEL[m.kind] ?? m.kind}
                     </span>
-                    <span className="num shrink-0 text-ink/55">
+                    <span className="num shrink-0 text-ink/75">
                       {m.amount.toLocaleString("pt-PT")}
                     </span>
                   </li>
@@ -168,20 +170,20 @@ function SyncBadge() {
           <div className="mt-3 flex flex-wrap gap-2 border-t border-ink/8 pt-2.5">
             <button
               type="button"
-              className="min-h-8 rounded-full bg-ink px-3 text-[0.7rem] text-[rgb(var(--paper))]"
+              className="min-h-8 rounded-full bg-ink px-3 text-[0.82rem] text-[rgb(var(--paper))]"
               onClick={() => void pushNow()}
             >
               Forçar sync
             </button>
             <button
               type="button"
-              className="min-h-8 px-2 text-[0.7rem] text-ink/45 hover:text-ink"
-              onClick={() => downloadJson()}
+              className="min-h-8 px-2 text-[0.82rem] text-ink/70 hover:text-ink"
+              onClick={() => downloadBackup(state)}
             >
-              Exportar JSON
+              Cópia de tudo
             </button>
           </div>
-          {syncError ? <p className="mt-2 text-[0.68rem] text-rust">{syncError}</p> : null}
+          {syncError ? <p className="mt-2 text-[0.8rem] text-rust">{syncError}</p> : null}
         </div>
       ) : null}
     </div>
@@ -457,7 +459,7 @@ function CompaniesManagePanel({
       role="dialog"
       aria-label="Gerir empresas"
     >
-      <p className="text-[0.7rem] leading-snug text-ink/45">
+      <p className="text-[0.82rem] leading-snug text-ink/70">
         Ocultar tira das tabs. Arquivar é soft-delete — os dados ficam.
       </p>
 
@@ -468,7 +470,7 @@ function CompaniesManagePanel({
           </p>
           {archiveLive > 0.001 ? (
             <>
-              <p className="text-[0.75rem] leading-snug text-ink/55">
+              <p className="text-[0.84rem] leading-snug text-ink/75">
                 Saldo vivo:{" "}
                 <span className="tabular-nums text-ink">
                   {archiveLive.toLocaleString("pt-PT", {
@@ -502,13 +504,13 @@ function CompaniesManagePanel({
               </div>
             </>
           ) : (
-            <p className="text-[0.75rem] text-ink/55">Sem saldo vivo — só arquivar.</p>
+            <p className="text-[0.84rem] text-ink/75">Sem saldo vivo — só arquivar.</p>
           )}
           <div className="flex flex-wrap gap-2 pt-1">
             <button
               type="button"
               onClick={() => void confirmArchive()}
-              className="min-h-8 rounded-full bg-rust px-3 text-[0.7rem] text-[rgb(var(--paper))]"
+              className="min-h-8 rounded-full bg-rust px-3 text-[0.82rem] text-[rgb(var(--paper))]"
             >
               Confirmar arquivo
             </button>
@@ -519,7 +521,7 @@ function CompaniesManagePanel({
                 setArchiveDest("");
                 setFormErr("");
               }}
-              className="min-h-8 px-2 text-[0.7rem] text-ink/45 hover:text-ink"
+              className="min-h-8 px-2 text-[0.82rem] text-ink/70 hover:text-ink"
             >
               Cancelar
             </button>
@@ -554,14 +556,14 @@ function CompaniesManagePanel({
                     <button
                       type="button"
                       onClick={saveEdit}
-                      className="min-h-8 rounded-full bg-ink px-3 text-[0.7rem] text-[rgb(var(--paper))]"
+                      className="min-h-8 rounded-full bg-ink px-3 text-[0.82rem] text-[rgb(var(--paper))]"
                     >
                       Guardar
                     </button>
                     <button
                       type="button"
                       onClick={() => setEditingId(null)}
-                      className="min-h-8 px-2 text-[0.7rem] text-ink/45 hover:text-ink"
+                      className="min-h-8 px-2 text-[0.82rem] text-ink/70 hover:text-ink"
                     >
                       Cancelar
                     </button>
@@ -573,7 +575,7 @@ function CompaniesManagePanel({
                     <span className="font-display text-[0.95rem] tracking-tight text-ink">
                       {c.short}
                       {archiving ? (
-                        <span className="ml-2 font-sans text-[0.65rem] text-rust">a arquivar…</span>
+                        <span className="ml-2 font-sans text-[0.8rem] text-rust">a arquivar…</span>
                       ) : null}
                     </span>
                     <button
@@ -581,16 +583,16 @@ function CompaniesManagePanel({
                       role="switch"
                       aria-checked={!hidden}
                       onClick={() => setCompanyHidden(c.id, !hidden)}
-                      className={`min-h-8 shrink-0 rounded-full px-2.5 text-[0.65rem] tracking-wide ${
+                      className={`min-h-8 shrink-0 rounded-full px-2.5 text-[0.8rem] tracking-wide ${
                         hidden
-                          ? "bg-ink/5 text-ink/45 hover:text-ink"
+                          ? "bg-ink/5 text-ink/70 hover:text-ink"
                           : "bg-ink text-[rgb(var(--paper))]"
                       }`}
                     >
                       {hidden ? "Oculta" : "Visível"}
                     </button>
                   </div>
-                  <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[0.68rem] text-ink/40">
+                  <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[0.8rem] text-ink/65">
                     <button
                       type="button"
                       className="hover:text-ink"
@@ -616,14 +618,14 @@ function CompaniesManagePanel({
 
       {archived.length > 0 ? (
         <div className="mt-4 border-t border-ink/10 pt-3">
-          <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/35">Arquivadas</p>
+          <p className="text-[0.8rem] text-ink/65">Arquivadas</p>
           {restoreId && restoreCompanyRec ? (
             <div className="mt-2 space-y-3 rounded-md border border-ink/10 bg-ink/[0.03] p-3">
               <p className="font-display text-[0.95rem] tracking-tight text-ink">
                 Reactivar «{restoreCompanyRec.short}»
               </p>
               <label className="block space-y-1">
-                <span className="text-[0.7rem] text-ink/45">
+                <span className="text-[0.82rem] text-ink/70">
                   Saldo a repor
                   {restoreCompanyRec.archivedSaldo && restoreCompanyRec.archivedSaldo > 0.001
                     ? ` (tinha ${restoreCompanyRec.archivedSaldo.toLocaleString("pt-PT", {
@@ -643,7 +645,7 @@ function CompaniesManagePanel({
               </label>
               {(parseKzInput(restoreAmount) ?? 0) > 0.001 ? (
                 <div className="space-y-1.5">
-                  <p className="text-[0.7rem] text-ink/45">De onde tirar?</p>
+                  <p className="text-[0.82rem] text-ink/70">De onde tirar?</p>
                   <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="Origem do saldo">
                     {restoreSources.map((s) => (
                       <label
@@ -664,7 +666,7 @@ function CompaniesManagePanel({
                           />
                           {s.short}
                         </span>
-                        <span className="tabular-nums text-[0.7rem] opacity-70">
+                        <span className="tabular-nums text-[0.82rem] opacity-70">
                           {s.live.toLocaleString("pt-PT", {
                             minimumFractionDigits: 0,
                             maximumFractionDigits: 0,
@@ -675,7 +677,7 @@ function CompaniesManagePanel({
                   </div>
                 </div>
               ) : (
-                <p className="text-[0.75rem] text-ink/55">
+                <p className="text-[0.84rem] text-ink/75">
                   0 Kz — reactiva sem trazer dinheiro.
                 </p>
               )}
@@ -683,7 +685,7 @@ function CompaniesManagePanel({
                 <button
                   type="button"
                   onClick={() => void confirmRestore()}
-                  className="min-h-8 rounded-full bg-ink px-3 text-[0.7rem] text-[rgb(var(--paper))]"
+                  className="min-h-8 rounded-full bg-ink px-3 text-[0.82rem] text-[rgb(var(--paper))]"
                 >
                   Confirmar reactivação
                 </button>
@@ -695,7 +697,7 @@ function CompaniesManagePanel({
                     setRestoreFrom("");
                     setFormErr("");
                   }}
-                  className="min-h-8 px-2 text-[0.7rem] text-ink/45 hover:text-ink"
+                  className="min-h-8 px-2 text-[0.82rem] text-ink/70 hover:text-ink"
                 >
                   Cancelar
                 </button>
@@ -705,10 +707,10 @@ function CompaniesManagePanel({
           <ul className="mt-2 space-y-2">
             {archived.map((c) => (
               <li key={c.id} className="flex items-center justify-between gap-2">
-                <span className="text-sm text-ink/50">
+                <span className="text-sm text-ink/70">
                   {c.short}
                   {c.archivedSaldo && c.archivedSaldo > 0.001 ? (
-                    <span className="ml-1.5 tabular-nums text-[0.65rem] text-ink/35">
+                    <span className="ml-1.5 tabular-nums text-[0.8rem] text-ink/65">
                       · tinha{" "}
                       {c.archivedSaldo.toLocaleString("pt-PT", {
                         minimumFractionDigits: 0,
@@ -722,7 +724,7 @@ function CompaniesManagePanel({
                   type="button"
                   onClick={() => beginRestore(c.id)}
                   disabled={restoreId === c.id}
-                  className="min-h-8 text-[0.68rem] text-ink/45 hover:text-ink disabled:opacity-40"
+                  className="min-h-8 text-[0.8rem] text-ink/70 hover:text-ink disabled:opacity-40"
                 >
                   Reactivar
                 </button>
@@ -758,7 +760,7 @@ function CompaniesManagePanel({
                     style={{ width: `${Math.max(createProgress, creating ? 8 : 0)}%` }}
                   />
                 </div>
-                <p className="text-[0.68rem] text-ink/45">
+                <p className="text-[0.8rem] text-ink/70">
                   {createProgress >= 100
                     ? createOk
                       ? `«${createOk}» criada.`
@@ -773,7 +775,7 @@ function CompaniesManagePanel({
               <button
                 type="submit"
                 disabled={creating}
-                className="min-h-8 rounded-full bg-ink px-3 text-[0.7rem] text-[rgb(var(--paper))] disabled:opacity-50"
+                className="min-h-8 rounded-full bg-ink px-3 text-[0.82rem] text-[rgb(var(--paper))] disabled:opacity-50"
               >
                 {creating ? "A criar…" : "Criar"}
               </button>
@@ -785,7 +787,7 @@ function CompaniesManagePanel({
                   setFormErr("");
                   setCreateOk(null);
                 }}
-                className="min-h-8 px-2 text-[0.7rem] text-ink/45 hover:text-ink disabled:opacity-50"
+                className="min-h-8 px-2 text-[0.82rem] text-ink/70 hover:text-ink disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -800,29 +802,34 @@ function CompaniesManagePanel({
               setFormErr("");
               setCreateOk(null);
             }}
-            className="text-[0.75rem] text-ink/50 hover:text-ink"
+            className="text-[0.84rem] text-ink/70 hover:text-ink"
           >
             + Empresa
           </button>
         )}
       </div>
 
-      {formErr ? <p className="mt-2 text-[0.7rem] text-rust">{formErr}</p> : null}
+      {formErr ? <p className="mt-2 text-[0.82rem] text-rust">{formErr}</p> : null}
     </div>
   );
 }
 
 export function Shell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
-  const { state, setMonth, reset } = useStore();
+  const { state, setMonth, reset, ready } = useStore();
   const confirm = useConfirm();
   const { user, logout, configured } = useAuth();
   const navigate = useNavigate();
-  const onEu = pathname === "/eu";
   const navRef = useRef<HTMLElement>(null);
   const [manageOpen, setManageOpen] = useState(false);
   const links = navLinksFor(state);
   const visibleCount = visibleCompanies(state).length;
+  const now = useNow();
+  const brief = useMemo(
+    () => (ready ? financeBrief(state, pathname, now) : null),
+    [ready, state, pathname, now],
+  );
+  const signals = useMemo(() => (ready ? financeSignals(state, now) : {}), [ready, state, now]);
 
   useEffect(() => {
     const dest = redirectIfHiddenCompany(pathname, state);
@@ -843,13 +850,6 @@ export function Shell({ children }: { children: ReactNode }) {
     links.find((l) =>
       l.to === "/eu" ? pathname === "/eu" || pathname === "/eu/" : pathname.startsWith(l.to),
     )?.label ?? "Finanças";
-
-  const lede =
-    onEu
-      ? visibleCount === 0
-        ? "Pessoal. Empresas ocultas — usa Gerir para as mostrar."
-        : `Pessoal + ${visibleCount} empresa${visibleCount === 1 ? "" : "s"}. Um painel.`
-      : `${1 + visibleCount} caixa${1 + visibleCount === 1 ? "" : "s"} · ${monthLabel(state.month)}`;
 
   return (
     <div className="min-h-screen">
@@ -874,18 +874,60 @@ export function Shell({ children }: { children: ReactNode }) {
               </NavLink>
               <span className="eyebrow mb-1.5">Finanças</span>
             </div>
+            <div className="mb-1 flex flex-wrap items-center justify-end gap-x-5 gap-y-1 text-sm text-ink/75">
+              {visibleCount === 0 ? <span>Empresas ocultas. Mostra-as em Gerir.</span> : null}
+              <label className="flex items-center gap-2">
+                Mês
+                <input
+                  type="month"
+                  value={state.month}
+                  onChange={(e) => setMonth(e.target.value)}
+                  className="border-b border-ink/30 bg-transparent py-0.5 text-ink outline-none focus:border-ink"
+                />
+              </label>
+              {/* Apaga os dados deste browser: só no Caderno, ao lado da exportação. */}
+              {pathname.startsWith("/caderno") ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void confirm({
+                      eyebrow: "Caderno",
+                      title: "Repor o seed?",
+                      body: "Volta ao snapshot de 19/08/2026. Os dados deste browser são apagados e a base é actualizada. Exporta o JSON no Caderno se quiseres guardar.",
+                      confirmLabel: "Repor",
+                    }).then((ok) => {
+                      if (ok) reset();
+                    });
+                  }}
+                  className="underline underline-offset-4 hover:text-rust"
+                >
+                  Repor seed
+                </button>
+              ) : null}
+              <SyncBadge />
+              {configured && user ? (
+                <button
+                  type="button"
+                  onClick={() => void onLogout()}
+                  className="hover:text-ink"
+                  title={user.email}
+                >
+                  Sair
+                </button>
+              ) : null}
+            </div>
           </div>
 
           <div className="flex items-start justify-between gap-3 sm:hidden">
             <div className="min-w-0">
-              <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">Finanças</p>
+              <p className="text-[0.8rem] text-ink/65">Finanças</p>
               <h1 className="truncate font-display text-[1.45rem] font-semibold tracking-tight text-ink">
                 {mobileTitle}
               </h1>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
-              <label className="flex flex-col items-end gap-0.5 text-[0.65rem] text-ink/40">
-                <span className="uppercase tracking-[0.14em]">Mês</span>
+              <label className="flex flex-col items-end gap-0.5 text-[0.8rem] text-ink/65">
+                <span className="">Mês</span>
                 <input
                   type="month"
                   value={state.month}
@@ -893,7 +935,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   className="max-w-[9.5rem] border-b border-rule/60 bg-transparent py-1 text-base outline-none focus:border-ink"
                 />
               </label>
-              <div className="flex items-center gap-3 text-[0.7rem] text-ink/40">
+              <div className="flex items-center gap-3 text-[0.82rem] text-ink/65">
                 <SyncBadge />
                 {configured && user ? (
                   <button type="button" onClick={() => void onLogout()} title={user.email}>
@@ -921,6 +963,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   }
                 >
                   {l.label}
+                  <NavSignal tone={signals[l.to]} />
                 </NavLink>
               ))}
               <button
@@ -939,56 +982,14 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        <div className="mx-auto mt-4 hidden max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 sm:mt-6 sm:flex sm:gap-y-3">
-          <span className="mark hidden sm:inline-block" aria-hidden />
-          <span className="sep-line hidden min-w-[3rem] flex-1 sm:block" />
-          <p className="app-shell-lede w-full text-[0.75rem] leading-snug text-ink/45 sm:w-auto sm:text-[0.78rem]">
-            {lede}
-          </p>
-          <span className="sep-line hidden w-8 sm:block sm:flex-none" />
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.72rem] text-ink/40">
-            <label className="hidden items-center gap-2 sm:flex">
-              <span className="uppercase tracking-[0.16em]">Mês</span>
-              <input
-                type="month"
-                value={state.month}
-                onChange={(e) => setMonth(e.target.value)}
-                className="border-b border-rule/60 bg-transparent py-0.5 outline-none focus:border-ink"
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => {
-                void confirm({
-                  eyebrow: "Caderno",
-                  title: "Repor o seed?",
-                  body: "Volta ao snapshot de 19/08/2026. Os dados deste browser são apagados e a base é actualizada. Exporta o JSON no Caderno se quiseres guardar.",
-                  confirmLabel: "Repor",
-                }).then((ok) => {
-                  if (ok) reset();
-                });
-              }}
-              className="min-h-10 tracking-wide hover:text-ink sm:min-h-0"
-            >
-              Repor seed
-            </button>
-            <SyncBadge />
-            {configured && user ? (
-              <button
-                type="button"
-                onClick={() => void onLogout()}
-                className="min-h-10 tracking-wide hover:text-ink sm:min-h-0"
-                title={user.email}
-              >
-                Sair
-              </button>
-            ) : null}
-          </div>
-          <span className="mark mark-soft hidden sm:inline-block" aria-hidden />
-        </div>
       </header>
 
-      <main className="app-shell-main px-4 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-12 sm:pb-24 sm:pt-10 lg:px-16">
+      <main className="fin-main app-shell-main px-4 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-12 sm:pb-24 sm:pt-8 lg:px-16">
+        {brief ? (
+          <div className="mx-auto max-w-7xl">
+            <Briefing brief={brief} kicker={longDatePt(now)} />
+          </div>
+        ) : null}
         {children}
       </main>
       <AssistenteFab />

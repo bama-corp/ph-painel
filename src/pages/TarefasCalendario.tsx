@@ -19,8 +19,11 @@ import {
 } from "../domain/tasks";
 import { dueUrgency, dueUrgencyClass, dueUrgencyLabel } from "../domain/tasksReview";
 import { useTasks } from "../domain/tasksStore";
+import { CalendarAlertStrip, CalendarUpcoming } from "../ui/CalendarUpcoming";
 import { CalendarBoard } from "../ui/CalendarBoard";
-import { useConfirm } from "../ui/ConfirmDialog";
+import { loadDeviceNotifyPrefs } from "../domain/deviceNotify";
+import { EVENT_LEAD_MIN } from "../domain/calendarEvents";
+import { useUndo } from "../ui/Undo";
 import { PostingCalendarBoard } from "../ui/PostingCalendarBoard";
 import { Select, type SelectOption } from "../ui/Select";
 import { TaskSubtasks } from "../ui/TaskSubtasks";
@@ -70,9 +73,15 @@ const DAY_BLOCK_OPTIONS: SelectOption<TaskDayBlock>[] = [
 ];
 
 export function TarefasCalendario() {
-  const { tasks, add, setStatus, setQuadrant, toggleFocusToday, update, remove } = useTasks();
+  const { tasks, add, setStatus, setQuadrant, toggleFocusToday, update, remove, restore } = useTasks();
   const { state: financeState } = useStore();
-  const confirm = useConfirm();
+  const offerUndo = useUndo();
+
+  function removeWithUndo(t: Task) {
+    remove(t.id);
+    setSelectedId(null);
+    offerUndo(`Apagado: ${t.title}`, () => restore(t));
+  }
   const [kind, setKind] = useState<CalKind>("prazos");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [err, setErr] = useState("");
@@ -123,7 +132,7 @@ export function TarefasCalendario() {
         {kind === "prazos"
           ? "Prazos de Minhas e das empresas num só sítio. Arrasta entre dias."
           : kind === "eventos"
-            ? "Eventos com hora e local. O aviso ntfy leva as tarefas de hoje e a rotina de amanhã."
+            ? `Eventos com hora e local — lembrete ntfy e neste aparelho ${EVENT_LEAD_MIN} min antes.`
             : "Semana de publicações da marca pessoal — LinkedIn, Instagram e WhatsApp."}{" "}
         <Link to="/tarefas" className="border-b border-ink/25 pb-px hover:border-ink">
           Minhas
@@ -149,7 +158,7 @@ export function TarefasCalendario() {
               type="button"
               role="tab"
               aria-selected={on}
-              className={`page-tab ${on ? "text-ink border-b border-ink -mb-px" : "text-ink/40 hover:text-ink"}`}
+              className={`page-tab ${on ? "text-ink border-b border-ink -mb-px" : "text-ink/65 hover:text-ink"}`}
               onClick={() => {
                 setKind(id);
                 setErr("");
@@ -162,7 +171,7 @@ export function TarefasCalendario() {
         })}
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[0.78rem]">
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[0.86rem]">
         <button
           type="button"
           onClick={() => void onNtfy()}
@@ -171,7 +180,7 @@ export function TarefasCalendario() {
         >
           {ntfyBusy ? "A enviar…" : "Avisar no ntfy"}
         </button>
-        {ntfyMsg ? <span className="text-ink/55">{ntfyMsg}</span> : null}
+        {ntfyMsg ? <span className="text-ink/75">{ntfyMsg}</span> : null}
       </div>
 
       {err ? <p className="mt-4 text-sm text-rust">{err}</p> : null}
@@ -200,18 +209,7 @@ export function TarefasCalendario() {
                     const r = toggleFocusToday(selected.id);
                     if (!r.ok) setErr(r.reason);
                   }}
-                  onRemove={() => {
-                    void confirm({
-                      eyebrow: "Prazo",
-                      title: "Apagar este prazo?",
-                      body: `«${selected.title}» sai do calendário.`,
-                      confirmLabel: "Apagar",
-                    }).then((ok) => {
-                      if (!ok) return;
-                      remove(selected.id);
-                      setSelectedId(null);
-                    });
-                  }}
+                  onRemove={() => removeWithUndo(selected)}
                 />
                 <button
                   type="button"
@@ -226,6 +224,27 @@ export function TarefasCalendario() {
         />
       ) : kind === "eventos" ? (
         <>
+          <CalendarAlertStrip
+            className="mt-6"
+            tasks={events}
+            financeState={financeState}
+            onSelect={(id) => setSelectedId(id)}
+          />
+          <CalendarUpcoming
+            className="mt-6"
+            tasks={events}
+            financeState={financeState}
+            onSelect={(id) => setSelectedId(id)}
+          />
+          {!loadDeviceNotifyPrefs().enabled ? (
+            <p className="mt-4 text-[0.82rem] text-ink/65">
+              Para alertas no computador ou telemóvel (browser),{" "}
+              <Link to="/tarefas/alertas" className="text-moss hover:text-ink">
+                activa notificações neste dispositivo
+              </Link>
+              . O ntfy continua independente.
+            </p>
+          ) : null}
           <EventForm
             onCreate={(draft) => {
               const r = add({
@@ -243,6 +262,7 @@ export function TarefasCalendario() {
             }}
           />
           <CalendarBoard
+            variant="events"
             tasks={events}
             selectedId={selectedId ?? undefined}
             emptyDayLabel="Sem eventos neste dia."
@@ -254,18 +274,8 @@ export function TarefasCalendario() {
                 <EventDetail
                   task={selected}
                   onUpdate={onUpdate}
-                  onRemove={() => {
-                    void confirm({
-                      eyebrow: "Evento",
-                      title: "Apagar este evento?",
-                      body: `«${selected.title}» sai do calendário.`,
-                      confirmLabel: "Apagar",
-                    }).then((ok) => {
-                      if (!ok) return;
-                      remove(selected.id);
-                      setSelectedId(null);
-                    });
-                  }}
+                  onSetDue={(id, due) => onUpdate(id, { due })}
+                  onRemove={() => removeWithUndo(selected)}
                   onClose={() => setSelectedId(null)}
                 />
               ) : null
@@ -341,7 +351,7 @@ function CalTaskRow({
       <input
         aria-label="Título"
         className={`w-full border-b border-transparent bg-transparent font-display text-lg tracking-tight outline-none focus:border-ink/25 ${
-          feita ? "text-ink/45 line-through" : "text-ink"
+          feita ? "text-ink/70 line-through" : "text-ink"
         }`}
         value={editTitle}
         onChange={(e) => setEditTitle(e.target.value)}
@@ -359,7 +369,7 @@ function CalTaskRow({
       />
       <textarea
         aria-label="Nota"
-        className="mt-1 w-full resize-y border-b border-transparent bg-transparent text-sm text-ink/55 outline-none focus:border-ink/20"
+        className="mt-1 w-full resize-y border-b border-transparent bg-transparent text-sm text-ink/75 outline-none focus:border-ink/20"
         rows={editNote ? Math.min(4, editNote.split("\n").length + 1) : 1}
         placeholder="Nota…"
         value={editNote}
@@ -370,7 +380,7 @@ function CalTaskRow({
         subtasks={task.subtasks ?? []}
         onChange={(nextSubs) => onUpdate(task.id, { subtasks: nextSubs })}
       />
-      <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[0.65rem] uppercase tracking-[0.14em] text-ink/35">
+      <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[0.8rem] text-ink/65">
         <span>{STATUS_LABEL[task.status]}</span>
         {task.due ? (
           <span className={dueUrgencyClass(urgency)}>
@@ -409,8 +419,8 @@ function CalTaskRow({
         />
         <button
           type="button"
-          className={`min-h-10 px-2 text-xs uppercase tracking-[0.12em] sm:min-h-0 ${
-            task.focusToday ? "text-pine" : "text-ink/40 hover:text-ink"
+          className={`min-h-10 px-2 text-xs sm:min-h-0 ${
+            task.focusToday ? "text-pine" : "text-ink/65 hover:text-ink"
           }`}
           onClick={onToggleFocus}
         >
@@ -427,7 +437,7 @@ function CalTaskRow({
         ) : null}
         <button
           type="button"
-          className="min-h-10 px-2 text-xs text-ink/40 hover:text-rust sm:min-h-0"
+          className="min-h-10 px-2 text-xs text-ink/65 hover:text-rust sm:min-h-0"
           onClick={onRemove}
         >
           Apagar
@@ -475,7 +485,7 @@ function EventForm({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="text-[0.75rem] text-ink/50 hover:text-ink"
+        className="text-[0.84rem] text-ink/70 hover:text-ink"
       >
         {open ? "Fechar" : "+ Evento"}
       </button>
@@ -486,7 +496,7 @@ function EventForm({
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Nome do evento"
             required
-            className="w-full border-b border-ink/20 bg-transparent py-2 text-base text-ink outline-none placeholder:text-ink/30 focus:border-ink"
+            className="w-full border-b border-ink/20 bg-transparent py-2 text-base text-ink outline-none placeholder:text-ink/50 focus:border-ink"
           />
           <div className="flex flex-wrap items-end gap-3">
             <DateField value={due} onChange={setDue} />
@@ -502,7 +512,7 @@ function EventForm({
               onChange={(e) => setPlace(e.target.value)}
               placeholder="Local"
               aria-label="Local"
-              className="min-w-[10rem] flex-1 border-b border-ink/20 bg-transparent py-2 text-sm text-ink outline-none placeholder:text-ink/30 focus:border-ink"
+              className="min-w-[10rem] flex-1 border-b border-ink/20 bg-transparent py-2 text-sm text-ink outline-none placeholder:text-ink/50 focus:border-ink"
             />
             <Select
               value={entityId}
@@ -516,8 +526,11 @@ function EventForm({
             onChange={(e) => setNote(e.target.value)}
             placeholder="Nota (opcional)"
             rows={2}
-            className="w-full resize-none border-b border-ink/15 bg-transparent py-2 text-sm text-ink/80 outline-none placeholder:text-ink/30 focus:border-ink"
+            className="w-full resize-none border-b border-ink/15 bg-transparent py-2 text-sm text-ink/80 outline-none placeholder:text-ink/50 focus:border-ink"
           />
+          <p className="text-[0.8rem] text-ink/60">
+            Sem hora não há lembrete — ntfy e neste aparelho avisam 30 min antes.
+          </p>
           <button
             type="submit"
             className="border border-ink/20 px-4 py-2 text-sm tracking-wide text-ink hover:border-ink hover:bg-ink hover:text-paper"
@@ -533,11 +546,16 @@ function EventForm({
 function EventDetail({
   task,
   onUpdate,
+  onSetDue,
   onRemove,
   onClose,
 }: {
   task: Task;
-  onUpdate: (id: string, patch: Partial<Pick<Task, "title" | "note" | "due">>) => void;
+  onUpdate: (
+    id: string,
+    patch: Partial<Pick<Task, "title" | "note" | "due" | "status">>,
+  ) => void;
+  onSetDue: (id: string, due: string) => void;
   onRemove: () => void;
   onClose: () => void;
 }) {
@@ -583,7 +601,8 @@ function EventDetail({
         onBlur={() => save()}
         className="w-full border-b border-transparent bg-transparent font-display text-lg tracking-tight text-ink outline-none focus:border-ink/25"
       />
-      <div className="mt-3 flex flex-wrap gap-3">
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <DateField value={task.due ?? ""} onChange={(due) => onSetDue(task.id, due)} />
         <input
           type="time"
           aria-label="Hora"
@@ -598,7 +617,7 @@ function EventDetail({
           onChange={(e) => setPlace(e.target.value)}
           onBlur={(e) => save({ place: e.target.value })}
           placeholder="Local"
-          className="min-w-[8rem] flex-1 border-b border-ink/15 bg-transparent py-1 text-sm text-ink outline-none placeholder:text-ink/30 focus:border-ink"
+          className="min-w-[8rem] flex-1 border-b border-ink/15 bg-transparent py-1 text-sm text-ink outline-none placeholder:text-ink/50 focus:border-ink"
         />
       </div>
       <textarea
@@ -608,10 +627,17 @@ function EventDetail({
         onBlur={() => save()}
         placeholder="Nota…"
         rows={2}
-        className="mt-2 w-full resize-none border-b border-transparent bg-transparent text-sm text-ink/60 outline-none focus:border-ink/20"
+        className="mt-2 w-full resize-none border-b border-transparent bg-transparent text-sm text-ink/75 outline-none focus:border-ink/20"
       />
-      <div className="mt-3 flex gap-3">
-        <button type="button" className="text-xs text-ink/40 hover:text-rust" onClick={onRemove}>
+      <div className="mt-3 flex flex-wrap gap-3">
+        <button
+          type="button"
+          className="text-xs text-moss hover:text-ink"
+          onClick={() => onUpdate(task.id, { status: "feita" })}
+        >
+          Realizado
+        </button>
+        <button type="button" className="text-xs text-ink/65 hover:text-rust" onClick={onRemove}>
           Apagar
         </button>
         <button type="button" className="btn-ghost text-xs" onClick={onClose}>

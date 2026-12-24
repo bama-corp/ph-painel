@@ -151,8 +151,8 @@ function BarsChart({ items }: { items: { label: string; value: number }[] }) {
       {items.map((item) => {
         const pct = Math.min(100, Math.round((Math.abs(item.value) / max) * 100));
         return (
-          <li key={item.label} className="text-[0.75rem]">
-            <div className="mb-0.5 flex justify-between gap-2 text-ink/55">
+          <li key={item.label} className="text-[0.84rem]">
+            <div className="mb-0.5 flex justify-between gap-2 text-ink/75">
               <span className="min-w-0 truncate">{item.label}</span>
               <span className="shrink-0 tabular-nums text-ink/70">
                 {item.value.toLocaleString("pt-PT", { maximumFractionDigits: 0 })}
@@ -183,8 +183,8 @@ export function AssistRichText({ text }: { text: string }) {
               key={i}
               className={
                 b.level === 2
-                  ? "mt-3 first:mt-0 text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-ink/45"
-                  : "mt-2 first:mt-0 text-[0.78rem] font-semibold text-ink/70"
+                  ? "mt-3 first:mt-0 text-[0.8rem] font-semibold text-ink/70"
+                  : "mt-2 first:mt-0 text-[0.86rem] font-semibold text-ink/70"
               }
             >
               {parseInline(b.text)}
@@ -194,7 +194,7 @@ export function AssistRichText({ text }: { text: string }) {
         if (b.type === "bullet") {
           return (
             <p key={i} className="flex gap-2.5 text-[0.8rem] leading-relaxed text-ink/70">
-              <span className="shrink-0 text-ink/35">·</span>
+              <span className="shrink-0 text-ink/65">·</span>
               <span className="min-w-0 flex-1">{parseInline(b.text)}</span>
             </p>
           );
@@ -202,7 +202,7 @@ export function AssistRichText({ text }: { text: string }) {
         if (b.type === "step") {
           return (
             <p key={i} className="chat-step flex gap-2.5 text-[0.8rem] leading-relaxed text-ink/70">
-              <span className="num shrink-0 w-5 text-ink/40">{b.n}.</span>
+              <span className="num shrink-0 w-5 text-ink/65">{b.n}.</span>
               <span className="min-w-0 flex-1">{parseInline(b.text)}</span>
             </p>
           );
@@ -210,11 +210,11 @@ export function AssistRichText({ text }: { text: string }) {
         if (b.type === "table") {
           return (
             <div key={i} className="my-2 overflow-x-auto border border-ink/10">
-              <table className="w-full min-w-[16rem] border-collapse text-left text-[0.72rem]">
+              <table className="w-full min-w-[16rem] border-collapse text-left text-[0.82rem]">
                 <thead>
                   <tr className="border-b border-ink/10 bg-wash/60">
                     {b.headers.map((h) => (
-                      <th key={h} className="px-2 py-1.5 font-medium text-ink/55">
+                      <th key={h} className="px-2 py-1.5 font-medium text-ink/75">
                         {parseInline(h)}
                       </th>
                     ))}

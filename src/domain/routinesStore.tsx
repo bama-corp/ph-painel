@@ -12,6 +12,7 @@ import type { EntityId } from "./types";
 import {
   applyLifeRoutineSeed,
   LIFE_ROUTINE_ID_PREFIX,
+  lifeRoutineSeededRemotely,
   lifeRoutineSeedPending,
   markLifeRoutineSeeded,
   obsoleteLifeRoutineIds,
@@ -19,6 +20,7 @@ import {
 import {
   createRoutine,
   isoWeekday,
+  layoutWeekday,
   normalizeStartsAt,
   normalizeYmd,
   loadRoutines,
@@ -36,6 +38,8 @@ import {
   pushRemoteRoutine,
   pushRemoteRoutines,
 } from "./routinesRemote";
+import { loadRoutineHistory, recordRoutineDays, saveRoutineHistory } from "./routineHistory";
+import { dropDeletedElsewhere, settleSent } from "./syncLists";
 import type { TaskArea, TaskDayBlock } from "./tasks";
 import { focusTodayCount, MAX_FOCUS_TODAY } from "./tasks";
 import { useTasks } from "./tasksStore";
@@ -139,6 +143,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
   routinesRef.current = routines;
 
   const persistLocal = useCallback((next: Routine[]) => {
+    routinesRef.current = next;
     setRoutines(next);
     saveRoutines(next);
   }, []);
@@ -185,10 +190,9 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
         scheduleRetry();
         return;
       }
-      dirtyRef.current.delete(toPush[0].id);
-      persistLocal(
-        routinesRef.current.map((x) => (x.id === r.routine.id ? r.routine : x)),
-      );
+      const settled = settleSent(routinesRef.current, toPush, [r.routine]);
+      for (const id of settled.done) dirtyRef.current.delete(id);
+      persistLocal(settled.list);
     } else if (toPush.length > 1) {
       const r = await pushRemoteRoutines(toPush);
       if (!r.ok) {
@@ -197,9 +201,13 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
         scheduleRetry();
         return;
       }
-      for (const x of toPush) dirtyRef.current.delete(x.id);
-      persistLocal(mergeRoutines(routinesRef.current, r.routines));
+      const settled = settleSent(routinesRef.current, toPush, r.routines);
+      for (const id of settled.done) dirtyRef.current.delete(id);
+      persistLocal(settled.list);
     }
+    // Marcas do que já não existe não têm nada para enviar.
+    const here = new Set(routinesRef.current.map((r) => r.id));
+    for (const id of [...dirtyRef.current]) if (!here.has(id)) dirtyRef.current.delete(id);
     saveIdSet(DIRTY_KEY, dirtyRef.current);
     retryAttempt.current = 0;
     setSyncStatus("synced");
@@ -260,7 +268,13 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
         setSyncError(remote.reason);
         return;
       }
-      let merged = mergeRoutines(loadRoutines(), remote.routines);
+      if (lifeRoutineSeedPending() && lifeRoutineSeededRemotely(remote.routines)) {
+        markLifeRoutineSeeded();
+      }
+      let merged = mergeRoutines(
+        dropDeletedElsewhere(loadRoutines(), remote.routines, dirtyRef.current),
+        remote.routines,
+      ).filter((r) => !pendingDeleteRef.current.has(r.id));
       if (lifeRoutineSeedPending()) {
         for (const id of obsoleteLifeRoutineIds(merged)) markPendingDelete(id);
         merged = applyLifeRoutineSeed(merged);
@@ -301,18 +315,29 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     (draft) => {
       const title = draft.title.trim();
       if (!title) return { ok: false, reason: "Título obrigatório." };
+      const routines = routinesRef.current;
       const block = draft.dayBlock ?? "";
       const sortOrder = routines.filter((r) => r.weekday === draft.weekday && r.dayBlock === block).length;
       const created = createRoutine({ ...draft, title, sortOrder });
-      persist([created, ...routines], [created.id]);
+      const next = layoutWeekday([created, ...routines], created.weekday, {
+        fromId: created.startsAt ? created.id : undefined,
+      });
+      const dirty = next
+        .filter(
+          (r) =>
+            r.id === created.id || r.updatedAt !== routines.find((x) => x.id === r.id)?.updatedAt,
+        )
+        .map((r) => r.id);
+      persist(next, dirty);
       return { ok: true };
     },
-    [persist, routines],
+    [persist],
   );
 
   const addMany: RoutinesApi["addMany"] = useCallback(
     (drafts) => {
       if (!drafts.length) return { ok: false, reason: "Escolhe pelo menos um dia." };
+      const routines = routinesRef.current;
       const created: Routine[] = [];
       const extra = new Map<string, number>();
       for (const draft of drafts) {
@@ -326,14 +351,21 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
           routines.filter((r) => r.weekday === draft.weekday && r.dayBlock === block).length + n;
         created.push(createRoutine({ ...draft, title, sortOrder }));
       }
-      persist([...created, ...routines], created.map((r) => r.id));
+      let next = [...created, ...routines];
+      const days = [...new Set(created.map((r) => r.weekday))];
+      for (const d of days) next = layoutWeekday(next, d);
+      const dirtyIds = next
+        .filter((r) => created.some((c) => c.id === r.id) || r.updatedAt !== routines.find((x) => x.id === r.id)?.updatedAt)
+        .map((r) => r.id);
+      persist(next, dirtyIds);
       return { ok: true, count: created.length };
     },
-    [persist, routines],
+    [persist],
   );
 
   const place: RoutinesApi["place"] = useCallback(
     (id, target) => {
+      const routines = routinesRef.current;
       const next = placeRoutine(routines, id, target);
       if (!next) return { ok: false, reason: "Rotina em falta." };
       if (next === routines) return { ok: true };
@@ -341,11 +373,12 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       persist(next, dirtyIds);
       return { ok: true };
     },
-    [persist, routines],
+    [persist],
   );
 
   const update: RoutinesApi["update"] = useCallback(
     (id, patch) => {
+      const routines = routinesRef.current;
       const target = routines.find((r) => r.id === id);
       if (!target) return { ok: false, reason: "Rotina em falta." };
       const next = routines.map((r) =>
@@ -368,19 +401,47 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
             })
           : r,
       );
-      persist(next, [id]);
+      const timeChanged =
+        patch.startsAt !== undefined ||
+        patch.timeboxMin !== undefined ||
+        patch.weekday !== undefined ||
+        patch.dayBlock !== undefined;
+      if (!timeChanged) {
+        persist(next, [id]);
+        return { ok: true };
+      }
+      const days = new Set<typeof target.weekday>([target.weekday]);
+      if (patch.weekday !== undefined) days.add(patch.weekday);
+      const pin =
+        patch.startsAt !== undefined || patch.timeboxMin !== undefined || patch.dayBlock !== undefined
+          ? id
+          : undefined;
+      let laid = next;
+      for (const d of days) laid = layoutWeekday(laid, d, pin ? { fromId: pin } : undefined);
+      const dirty = laid
+        .filter((r) => r.id === id || r.updatedAt !== routines.find((x) => x.id === r.id)?.updatedAt)
+        .map((r) => r.id);
+      persist(laid, dirty);
       return { ok: true };
     },
-    [persist, routines],
+    [persist],
   );
 
   const remove: RoutinesApi["remove"] = useCallback(
     (id) => {
-      persistLocal(routines.filter((r) => r.id !== id));
+      const routines = routinesRef.current;
+      const target = routines.find((r) => r.id === id);
+      const rest = routines.filter((r) => r.id !== id);
+      const laid = target ? layoutWeekday(rest, target.weekday) : rest;
+      const dirty = laid
+        .filter((r) => r.updatedAt !== rest.find((x) => x.id === r.id)?.updatedAt)
+        .map((r) => r.id);
+      persistLocal(laid);
+      if (dirty.length) markDirty(dirty);
       markPendingDelete(id);
       scheduleFlush();
     },
-    [markPendingDelete, persistLocal, scheduleFlush, routines],
+    [markDirty, markPendingDelete, persistLocal, scheduleFlush],
   );
 
   const spawnToday = useCallback(() => {
@@ -445,6 +506,14 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     if (spawnedYmdRef.current === ymd) return;
     spawnToday();
   }, [spawnToday, syncStatus, tasksSync]);
+
+  // O histórico dos 90 dias escreve-se daqui, só com a lista já acertada com a nuvem.
+  useEffect(() => {
+    if (syncStatus !== "synced" && syncStatus !== "local") return;
+    const before = loadRoutineHistory();
+    const after = recordRoutineDays(before, routines, todayYmd());
+    if (after !== before) saveRoutineHistory(after);
+  }, [routines, syncStatus]);
 
   const value = useMemo(
     () => ({

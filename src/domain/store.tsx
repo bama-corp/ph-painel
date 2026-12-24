@@ -26,8 +26,10 @@ import {
   type OfflineMeta,
   type OfflineOccurrence,
 } from "./offline";
-import { downloadStateJson, exportStateJson, importStateJson, loadState, STORAGE_KEY } from "./persist";
+import { exportStateJson, loadState, STORAGE_KEY } from "./persist";
+import { mergePrefs, mergeState, sameData, sameState } from "./mergeState";
 import { fetchRemoteState, pushRemoteState } from "./remote";
+import { keepReplaced, readSyncBase, writeSyncBase, type SyncBase } from "./syncBase";
 import {
   applyPluralSummary,
   fetchPluralStatus,
@@ -40,7 +42,11 @@ import {
   applySplitMethodRules,
   detectBudgetMethodId,
 } from "./definicaoRules";
-import { applyUpdateBankVaultItem } from "./bankVault";
+import {
+  applyAddBankVaultItem,
+  applyRemoveBankVaultItem,
+  applyUpdateBankVaultItem,
+} from "./bankVault";
 import {
   applyAddCompany,
   applyArchiveCompany,
@@ -64,7 +70,20 @@ import type {
   RecurringCost,
   RoveClient,
 } from "./types";
-import { roundKz, uid } from "./money";
+import {
+  PREFS_ARRIVED_EVENT,
+  PREFS_SAVED_EVENT,
+  readPrefs,
+  writePrefs,
+} from "./cloudPrefs";
+import { roundKz, todayIso, uid } from "./money";
+import {
+  applyEditMovement,
+  insertMovementAt,
+  removeMovementAt,
+  settleParty,
+  type MovementPatch,
+} from "./ledgerEdit";
 
 const BUDGET_BUCKETS: BudgetBucket[] = [
   "obrigacoes",
@@ -84,18 +103,6 @@ function isCostNature(v: string): v is CostNature {
   return (COST_NATURES as string[]).includes(v);
 }
 
-/** Sai da lista activa quando o saldo vivo chega a ~0 (histórico fica no Registo). */
-function archivePartyIfSettled(state: AppState, partyId: string): AppState {
-  const p = state.parties.find((x) => x.id === partyId);
-  if (!p || p.role === "owner_current") return state;
-  if (partyOf(state, partyId) > 0.001) return state;
-  return {
-    ...state,
-    parties: state.parties.filter((x) => x.id !== partyId),
-    removedPartyIds: [...new Set([...(state.removedPartyIds ?? []), partyId])],
-  };
-}
-
 type PluralSyncInfo = {
   status: "idle" | "syncing" | "ok" | "error" | "off";
   at: string | null;
@@ -112,7 +119,11 @@ type Store = {
   syncPlural: () => Promise<{ ok: true } | { ok: false; reason: string }>;
   addMovement: (m: Omit<Movement, "id">) => MovementResult;
   /** Apaga um movimento (correcção). Os saldos recalculam-se a partir do ledger. */
-  removeMovement: (id: string) => { ok: true } | { ok: false; reason: string };
+  removeMovement: (id: string) => { ok: true; undo: () => void } | { ok: false; reason: string };
+  /** Corrige data, valor, contas, bolso ou nota. */
+  editMovement: (id: string, patch: MovementPatch) => { ok: true } | { ok: false; reason: string };
+  /** Troca o estado inteiro (anular uma importação). */
+  restoreState: (prev: AppState) => void;
   payParty: (opts: {
     partyId: string;
     accountId: string;
@@ -177,10 +188,17 @@ type Store = {
     itemId: string,
     patch: Partial<Omit<BankVaultItem, "id">>,
   ) => { ok: true } | { ok: false; reason: string };
+  addBankVaultItem: (
+    bankName: string,
+    item: Omit<BankVaultItem, "id">,
+  ) => { ok: true } | { ok: false; reason: string };
+  removeBankVaultItem: (bankId: string, itemId: string) => void;
   exportJson: () => string;
-  downloadJson: () => void;
-  importJson: (raw: string) => { ok: true } | { ok: false; reason: string };
   pushNow: () => Promise<void>;
+  /** Há alterações deste aparelho que a nuvem ainda não tem. */
+  hasUnsaved: () => boolean;
+  /** Receita e lucro da Plural escritos à mão (com a ponte ligada vêm de lá). */
+  setDeclared: (patch: Partial<Pick<AppState["declared"], "roveRevenue" | "roveProfit">>) => void;
   /** Meta da última gravação local (offline). */
   offlineMeta: OfflineMeta;
   /** Últimas ocorrências gravadas offline (movimentos, etc.). */
@@ -191,7 +209,7 @@ type Store = {
 const Ctx = createContext<Store | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AppState>(loadState);
+  const [state, setState] = useState<AppState>(() => ({ ...loadState(), prefs: readPrefs() }));
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -208,7 +226,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     error: null,
     linked: false,
   });
-  const skipPush = useRef(true);
+  const baseRef = useRef<SyncBase | null>(null);
+  /** A migração mudou o formato: grava mesmo sem alterações do utilizador. */
+  const forcePush = useRef(false);
+  const flushing = useRef(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingOccurrence = useRef<OfflineOccurrence | null>(null);
   const [offlineMeta, setOfflineMeta] = useState<OfflineMeta>(() => readOfflineMeta());
@@ -223,8 +244,76 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const occ = occurrence ?? pendingOccurrence.current;
     pendingOccurrence.current = null;
     const meta = writeOfflineSnapshot(next, occ ?? undefined);
+    writeSyncBase(baseRef.current);
     setOfflineMeta(meta);
     if (occ) setOfflineLog(readOfflineLog());
+  }
+
+  /** Entrega às páginas as preferências que vieram com o estado. */
+  function applyPrefs(next: AppState) {
+    if (writePrefs(next.prefs)) window.dispatchEvent(new Event(PREFS_ARRIVED_EVENT));
+  }
+
+  /** Recebe a versão da nuvem sem perder o que este aparelho ainda não gravou. */
+  function acceptRemote(remote: AppState, updatedAt: string) {
+    const base = baseRef.current;
+    const local = stateRef.current;
+    baseRef.current = { at: updatedAt, state: remote };
+    if (!base && !sameState(local, remote)) keepReplaced(local);
+    const next = base
+      ? mergeState(base.state, local, remote)
+      : { ...remote, prefs: mergePrefs({}, local.prefs, remote.prefs) };
+    persistLocal(next);
+    commitState(next);
+    applyPrefs(next);
+  }
+
+  async function pull(): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const remote = await fetchRemoteState();
+    if (!remote.ok) return { ok: false, reason: remote.reason };
+    if (remote.outdated) forcePush.current = true;
+    if (remote.updatedAt !== baseRef.current?.at) acceptRemote(remote.state, remote.updatedAt);
+    return { ok: true };
+  }
+
+  /** Grava até a nuvem ficar igual; se outro aparelho gravou no meio, junta e repete. */
+  async function flush() {
+    if (flushing.current) return;
+    flushing.current = true;
+    try {
+      for (let i = 0; i < 6; i++) {
+        const sent = stateRef.current;
+        const base = baseRef.current;
+        if (base?.at && !forcePush.current && sameState(sent, base.state)) {
+          setSyncStatus("synced");
+          setSyncError(null);
+          return;
+        }
+        setSyncStatus("saving");
+        const r = await pushRemoteState(sent, base ? base.at : null);
+        if (r.ok) {
+          forcePush.current = false;
+          baseRef.current = { at: r.updatedAt, state: sent };
+          writeSyncBase(baseRef.current);
+          // API antiga sem data: não há como confirmar, fica por aqui.
+          if (!r.updatedAt) {
+            setSyncStatus("synced");
+            setSyncError(null);
+            return;
+          }
+        } else if (r.conflict) {
+          acceptRemote(r.state, r.updatedAt);
+        } else {
+          setSyncStatus(navigator.onLine === false ? "offline" : "error");
+          setSyncError(r.reason);
+          return;
+        }
+      }
+      setSyncStatus("error");
+      setSyncError("Outro aparelho está a gravar ao mesmo tempo. Tenta outra vez.");
+    } finally {
+      flushing.current = false;
+    }
   }
 
   async function runPluralSync(): Promise<{ ok: true } | { ok: false; reason: string }> {
@@ -233,11 +322,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // Preferir sync no servidor (Neon) para não apagar receitas do webhook.
     const server = await requestPluralServerSync();
     if (server.ok) {
-      const remote = await fetchRemoteState();
+      const remote = await pull();
       if (remote.ok) {
-        skipPush.current = true;
-        setState(remote.state);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(remote.state));
         const at = new Date().toISOString();
         setPluralSync({ status: "ok", at, error: null, linked: true });
         return { ok: true };
@@ -287,29 +373,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       setSyncStatus("loading");
+      baseRef.current = readSyncBase();
       const remote = await fetchRemoteState();
       if (cancelled) return;
       if (remote.ok) {
-        setState(remote.state);
-        persistLocal(remote.state);
-        const pushed = await pushRemoteState(remote.state);
-        setSyncStatus(pushed.ok ? "synced" : "offline");
-        setSyncError(pushed.ok ? null : pushed.reason);
-      } else if (remote.empty) {
-        const local = loadState();
-        setState(local);
-        persistLocal(local);
-        const pushed = await pushRemoteState(local);
-        setSyncStatus(pushed.ok ? "synced" : "offline");
-        setSyncError(pushed.ok ? null : pushed.reason);
+        forcePush.current = remote.outdated;
+        acceptRemote(remote.state, remote.updatedAt);
       } else {
-        const local = loadState();
-        setState(local);
-        persistLocal(local);
+        // Sem base, o que está agora é o ponto de partida: só o que mudar a seguir é novo.
+        if (!remote.empty && !baseRef.current) {
+          baseRef.current = { at: "", state: stateRef.current };
+        }
+        if (remote.empty) baseRef.current = null;
+        persistLocal(stateRef.current);
         setSyncStatus("offline");
         setSyncError(remote.reason);
       }
-      skipPush.current = true;
       setReady(true);
       if (!cancelled) {
         const linked = await fetchPluralStatus();
@@ -330,64 +409,48 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     persistLocal(state);
-    if (skipPush.current) {
-      skipPush.current = false;
-      return;
-    }
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(async () => {
-      setSyncStatus("saving");
-      const r = await pushRemoteState(state);
-      if (r.ok) {
-        setSyncStatus("synced");
-        setSyncError(null);
-      } else {
-        setSyncStatus("error");
-        setSyncError(r.reason);
-      }
-    }, 600);
+    saveTimer.current = setTimeout(() => void flush(), 600);
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
     };
   }, [state, ready]);
 
-  // Ao voltar ao separador: puxa Neon para ver receitas do webhook Plural.
+  // Outro módulo gravou uma preferência: segue com o resto do estado.
+  useEffect(() => {
+    const onSaved = () => {
+      const prefs = readPrefs();
+      if (!sameData(prefs, stateRef.current.prefs)) commitState({ ...stateRef.current, prefs });
+    };
+    window.addEventListener(PREFS_SAVED_EVENT, onSaved);
+    return () => window.removeEventListener(PREFS_SAVED_EVENT, onSaved);
+  }, []);
+
+  // Ao voltar ao separador ou à rede: traz o que os outros aparelhos gravaram e envia o que falta.
   useEffect(() => {
     if (!ready) return;
-    async function pullIfRemoteHasPluralPay() {
-      const remote = await fetchRemoteState();
-      if (!remote.ok) return;
-      const localIds = new Set(stateRef.current.movements.map((m) => m.id));
-      const hasNew = remote.state.movements.some(
-        (m) => String(m.id || "").startsWith("plural-pay-") && !localIds.has(m.id),
-      );
-      if (!hasNew) return;
-      skipPush.current = true;
-      setState(remote.state);
-      persistLocal(remote.state);
-      setSyncStatus("synced");
+    let busy = false;
+    async function catchUp() {
+      if (busy || flushing.current || document.visibilityState !== "visible") return;
+      busy = true;
+      await pull();
+      busy = false;
+      void flush();
     }
-    function onVis() {
-      if (document.visibilityState === "visible") void pullIfRemoteHasPluralPay();
-    }
-    document.addEventListener("visibilitychange", onVis);
-    window.addEventListener("focus", onVis);
+    const run = () => void catchUp();
+    document.addEventListener("visibilitychange", run);
+    window.addEventListener("focus", run);
+    window.addEventListener("online", run);
     return () => {
-      document.removeEventListener("visibilitychange", onVis);
-      window.removeEventListener("focus", onVis);
+      document.removeEventListener("visibilitychange", run);
+      window.removeEventListener("focus", run);
+      window.removeEventListener("online", run);
     };
   }, [ready]);
 
   async function pushNow() {
-    setSyncStatus("saving");
-    const r = await pushRemoteState(stateRef.current);
-    if (r.ok) {
-      setSyncStatus("synced");
-      setSyncError(null);
-    } else {
-      setSyncStatus("error");
-      setSyncError(r.reason);
-    }
+    await pull();
+    await flush();
   }
 
   const store: Store = {
@@ -409,28 +472,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return result;
     },
     removeMovement: (id) => {
-      let result: { ok: true } | { ok: false; reason: string } = {
-        ok: false,
-        reason: "Estado indisponível.",
+      const taken = removeMovementAt(stateRef.current, id);
+      if (!taken) return { ok: false as const, reason: "Movimento inexistente." };
+      const { movement, index } = taken;
+      pendingOccurrence.current = {
+        id: `occ-del-${id}`,
+        at: new Date().toISOString(),
+        label: `Apagado · ${summarizeMovement(movement).label}`,
+        movementId: id,
+        kind: movement.kind,
+        amount: movement.amount,
       };
-      setState((s) => {
-        const victim = s.movements.find((m) => m.id === id);
-        if (!victim) {
-          result = { ok: false, reason: "Movimento inexistente." };
-          return s;
-        }
+      commitState(taken.state);
+      return {
+        ok: true as const,
+        undo: () => commitState(insertMovementAt(stateRef.current, movement, index, todayIso())),
+      };
+    },
+    editMovement: (id, patch) => {
+      const r = applyEditMovement(stateRef.current, id, patch, todayIso());
+      if (!r.ok) return { ok: false as const, reason: r.reason };
+      const m = r.state.movements.find((x) => x.id === id);
+      if (m) {
         pendingOccurrence.current = {
-          id: `occ-del-${id}`,
-          at: new Date().toISOString(),
-          label: `Apagado · ${summarizeMovement(victim).label}`,
-          movementId: id,
-          kind: victim.kind,
-          amount: victim.amount,
+          ...summarizeMovement(m),
+          id: `occ-edit-${id}-${Date.now()}`,
+          label: `Corrigido · ${summarizeMovement(m).label}`,
         };
-        result = { ok: true };
-        return { ...s, movements: s.movements.filter((m) => m.id !== id) };
-      });
-      return result;
+      }
+      commitState(r.state);
+      return { ok: true as const };
+    },
+    hasUnsaved: () => !baseRef.current || !sameState(stateRef.current, baseRef.current.state),
+    setDeclared: (patch) =>
+      setState((s) => ({ ...s, declared: { ...s.declared, ...patch } })),
+    restoreState: (prev) => {
+      commitState(prev);
+      applyPrefs(prev);
     },
     payParty: (opts) => {
       let result: MovementResult = { ok: false, reason: "Estado indisponível.", state };
@@ -438,7 +516,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         result = applyPartyPayment(s, { ...opts, id: uid("m") });
         if (!result.ok) return s;
         if (result.ok) pendingOccurrence.current = summarizeMovement(result.movement);
-        return archivePartyIfSettled(result.state, opts.partyId);
+        return settleParty(result.state, opts.partyId, opts.at ?? todayIso());
       });
       return result;
     },
@@ -448,7 +526,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         result = applyPartyCollection(s, { ...opts, id: uid("m") });
         if (!result.ok) return s;
         if (result.ok) pendingOccurrence.current = summarizeMovement(result.movement);
-        return archivePartyIfSettled(result.state, opts.partyId);
+        return settleParty(result.state, opts.partyId, opts.at ?? todayIso());
       });
       return result;
     },
@@ -524,13 +602,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           };
           return s;
         }
-        // Saldo 0: arquivar. Movimentos ficam no registo; a party sai da lista.
+        // Saldo 0: sai da lista e fica em «Saldadas». Movimentos ficam no registo.
         result = { ok: true };
-        return {
-          ...s,
-          parties: s.parties.filter((x) => x.id !== id),
-          removedPartyIds: [...new Set([...(s.removedPartyIds ?? []), id])],
-        };
+        return settleParty(s, id, todayIso());
       });
       return result;
     },
@@ -761,14 +835,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     removeNote: (id) => setState((s) => ({ ...s, notes: s.notes.filter((n) => n.id !== id) })),
     reset: () => {
       localStorage.removeItem(STORAGE_KEY);
-      const next = seedState();
+      const next = { ...seedState(), prefs: stateRef.current.prefs };
       pendingOccurrence.current = {
         id: `occ-reset-${Date.now()}`,
         at: new Date().toISOString(),
         label: "Repor seed",
         detail: "Snapshot local reposto",
       };
-      skipPush.current = false;
       setState(next);
     },
     setMonth: (month) => setState((s) => ({ ...s, month })),
@@ -778,34 +851,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const cur = new Set(s.hiddenCompanyIds ?? []);
       if (hidden) cur.add(id);
       else cur.delete(id);
-      skipPush.current = false;
       commitState({ ...s, hiddenCompanyIds: [...cur] });
     },
     addCompany: (input) => {
       const r = applyAddCompany(stateRef.current, input);
       if (!r.ok) return { ok: false as const, reason: r.reason };
-      skipPush.current = false;
       commitState(r.state);
       return { ok: true as const, id: r.id };
     },
     updateCompany: (id, patch) => {
       const r = applyUpdateCompany(stateRef.current, id, patch);
       if (!r.ok) return { ok: false as const, reason: r.reason };
-      skipPush.current = false;
       commitState(r.state);
       return { ok: true as const };
     },
     archiveCompany: (id, opts) => {
       const r = applyArchiveCompany(stateRef.current, id, opts);
       if (!r.ok) return { ok: false as const, reason: r.reason };
-      skipPush.current = false;
       commitState(r.state);
       return { ok: true as const };
     },
     restoreCompany: (id, opts) => {
       const r = applyRestoreCompany(stateRef.current, id, opts);
       if (!r.ok) return { ok: false as const, reason: r.reason };
-      skipPush.current = false;
       commitState(r.state);
       return { ok: true as const };
     },
@@ -816,22 +884,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!bank.items.some((i) => i.id === itemId)) {
         return { ok: false as const, reason: "Conta inexistente." };
       }
-      skipPush.current = false;
       commitState({
         ...s,
         bankVault: applyUpdateBankVaultItem(s.bankVault ?? [], bankId, itemId, patch),
       });
       return { ok: true as const };
     },
-    exportJson: () => exportStateJson(state),
-    downloadJson: () => downloadStateJson(state),
-    importJson: (raw) => {
-      const r = importStateJson(raw);
-      if (!r.ok) return { ok: false as const, reason: r.reason };
-      skipPush.current = false;
-      setState(r.state);
+    addBankVaultItem: (bankName, item) => {
+      if (!bankName.trim()) return { ok: false as const, reason: "Indica o banco." };
+      const s = stateRef.current;
+      commitState({
+        ...s,
+        bankVault: applyAddBankVaultItem(s.bankVault ?? [], bankName, { ...item, id: uid("cofre") }),
+      });
       return { ok: true as const };
     },
+    removeBankVaultItem: (bankId, itemId) => {
+      const s = stateRef.current;
+      commitState({
+        ...s,
+        bankVault: applyRemoveBankVaultItem(s.bankVault ?? [], bankId, itemId),
+      });
+    },
+    exportJson: () => exportStateJson(state),
     pushNow,
   };
 

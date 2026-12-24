@@ -34,11 +34,14 @@ import {
   requestPortfolioRoadmap,
   requestSkillRoadmap,
 } from "../domain/experienciaRoadmapRemote";
+import { notifyPrefsSaved, onPrefsArrived } from "../domain/cloudPrefs";
 import { useExperiencia } from "../domain/experienciaStore";
 import { formatDatePt } from "../domain/money";
 import { useTasks } from "../domain/tasksStore";
 import { Select } from "../ui/Select";
+import { ExperienciaMetrics } from "../ui/ExperienciaMetrics";
 import { PageHeader, Section } from "../ui/Page";
+import { PagedList } from "../ui/Pager";
 
 const LEVEL_OPTIONS: { value: string; label: string }[] = (
   [1, 2, 3, 4, 5] as SkillLevel[]
@@ -66,6 +69,7 @@ function loadCustomAreas(storage: Storage = localStorage): string[] {
 function saveCustomAreas(areas: string[], storage: Storage = localStorage) {
   const unique = [...new Set(areas.map((a) => a.trim()).filter(Boolean))];
   storage.setItem(AREA_CUSTOM_KEY, JSON.stringify(unique));
+  notifyPrefsSaved();
 }
 
 function rememberCustomArea(area: string) {
@@ -157,7 +161,7 @@ function AreaSelect({
           </button>
           <button
             type="button"
-            className="text-xs uppercase tracking-[0.12em] text-ink/40 hover:text-ink"
+            className="text-xs text-ink/65 hover:text-ink"
             onClick={() => {
               setCustomMode(false);
               setDraft("");
@@ -182,6 +186,14 @@ function LevelBar({ level }: { level: SkillLevel }) {
       ))}
     </div>
   );
+}
+
+function skillCardHubClass(opts: { stale: boolean; expanded: boolean; practicedToday: boolean }) {
+  const parts = ["hub-card", "xp-skill-card"];
+  if (opts.expanded) parts.push("is-open", "hub-card-info");
+  else if (opts.stale) parts.push("hub-card-warn");
+  else if (opts.practicedToday) parts.push("hub-card-live");
+  return parts.join(" ");
 }
 
 function SkillCard({
@@ -263,24 +275,34 @@ function SkillCard({
     setMarcoSuggestions(r.marcos);
   }
 
+  const hubClass = skillCardHubClass({
+    stale,
+    expanded: Boolean(expanded),
+    practicedToday: idleDays === 0 && Boolean(skill.lastPracticedAt),
+  });
+
   if (!archived && !expanded) {
     return (
-      <li className="border-b border-ink/[0.08] py-4 first:pt-0 last:border-0">
+      <li id={`skill-${skill.id}`} className="scroll-mt-6 list-none">
         <button
           type="button"
-          className="flex w-full flex-wrap items-center justify-between gap-3 text-left"
+          className={`${hubClass} flex w-full flex-wrap items-center justify-between gap-3`}
           onClick={onToggleExpand}
           aria-expanded={false}
         >
           <div className="min-w-0 flex-1">
             <p className="truncate text-base font-medium text-ink">{skill.name}</p>
-            <p className="mt-0.5 text-[0.7rem] text-ink/40">
+            <p className="mt-0.5 text-[0.82rem] text-ink/75">
               {skill.area} · nível {skill.level} · {SKILL_LEVEL_LABEL[skill.level]}
               {marco.title ? ` · ${marco.title}` : " · sem marco"}
-              {stale ? " · parada" : ""}
             </p>
+            {stale ? (
+              <span className="badge-atrasado mt-1.5">Parada · {idleDays}d</span>
+            ) : idleDays === 0 ? (
+              <span className="badge-hoje mt-1.5">Praticada hoje</span>
+            ) : null}
           </div>
-          <span className="shrink-0 text-[0.65rem] uppercase tracking-[0.12em] text-moss">
+          <span className="shrink-0 text-[0.8rem] text-moss">
             Abrir
           </span>
         </button>
@@ -289,7 +311,8 @@ function SkillCard({
   }
 
   return (
-    <li className="border-b border-ink/[0.08] py-8 first:pt-0 last:border-0">
+    <li id={`skill-${skill.id}`} className="scroll-mt-6 list-none">
+      <article className={hubClass}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <input
@@ -312,14 +335,14 @@ function SkillCard({
               />
             </div>
           ) : (
-            <p className="mt-1 text-xs uppercase tracking-[0.12em] text-ink/40">{skill.area}</p>
+            <p className="mt-1 text-xs text-ink/65">{skill.area}</p>
           )}
         </div>
         <div className="flex flex-wrap items-start gap-3">
           {!archived && onToggleExpand ? (
             <button
               type="button"
-              className="text-xs uppercase tracking-[0.12em] text-ink/35 hover:text-ink"
+              className="text-xs text-ink/65 hover:text-ink"
               onClick={onToggleExpand}
               aria-expanded={true}
             >
@@ -340,7 +363,7 @@ function SkillCard({
 
       <div className="mt-3 max-w-md">
         <LevelBar level={skill.level} />
-        <p className="mt-1.5 text-[0.7rem] text-ink/40">
+        <p className="mt-1.5 text-[0.82rem] text-ink/65">
           {SKILL_LEVEL_LABEL[skill.level]}
           {skill.lastPracticedAt
             ? ` · última prática ${formatDatePt(skill.lastPracticedAt)}`
@@ -348,7 +371,7 @@ function SkillCard({
           {totalMin > 0 ? ` · ${totalMin} min registados` : ""}
         </p>
         {skill.roadmapSource ? (
-          <p className="mt-1 text-[0.7rem] text-ink/45">
+          <p className="mt-1 text-[0.82rem] text-ink/70">
             Fonte Biblioteca:{" "}
             <a
               className="text-moss underline-offset-2 hover:underline"
@@ -361,7 +384,7 @@ function SkillCard({
           </p>
         ) : null}
         {stale ? (
-          <p className="mt-1 text-[0.72rem] text-rust">
+          <p className="mt-1 text-[0.82rem] text-rust">
             Parada · {idleDays} dias sem prática (limiar {STALE_PRACTICE_DAYS}d)
           </p>
         ) : null}
@@ -381,23 +404,27 @@ function SkillCard({
                       ? "Máximo"
                       : "Em curso";
             return (
-              <div className="mt-5 max-w-xl border border-ink/12 bg-wash/30 p-3 sm:p-4">
+              <div
+                className={`xp-marco-card max-w-xl ${marco.status === "ready" ? "is-active now-live-quiet" : ""} ${
+                  marco.status === "achieved" ? "is-done" : ""
+                }`}
+              >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">Marco</p>
-                    <p className="mt-1 text-[0.72rem] text-ink/50">
+                    <p className="text-[0.8rem] text-ink/65">Marco</p>
+                    <p className="mt-1 text-[0.82rem] text-ink/70">
                       {marco.status === "max"
                         ? "Nível 5 · Avançado"
                         : `Rumo ao nível ${marco.toLevel} · ${marco.toLabel}`}
                     </p>
                   </div>
                   <span
-                    className={`text-[0.65rem] uppercase tracking-[0.12em] ${
+                    className={`text-[0.8rem] ${
                       marco.status === "ready" || marco.status === "achieved"
                         ? "text-moss"
                         : marco.status === "empty"
-                          ? "text-ink/35"
-                          : "text-ink/45"
+                          ? "text-ink/65"
+                          : "text-ink/70"
                     }`}
                   >
                     {statusLabel}
@@ -410,12 +437,12 @@ function SkillCard({
                       Marco alcançado
                       {marco.title ? `: «${marco.title}»` : ""}
                     </p>
-                    <p className="mt-1 text-[0.78rem] text-ink/50">{marco.hint}</p>
+                    <p className="mt-1 text-[0.86rem] text-ink/70">{marco.hint}</p>
                   </div>
                 ) : marco.status === "max" ? (
-                  <p className="mt-3 text-sm text-ink/55">{marco.hint}</p>
+                  <p className="mt-3 text-sm text-ink/75">{marco.hint}</p>
                 ) : marco.status === "empty" ? (
-                  <p className="mt-3 text-sm text-ink/55">
+                  <p className="mt-3 text-sm text-ink/75">
                     Ainda sem marco. Gera 4 opções e escolhe uma — não se edita à mão.
                   </p>
                 ) : (
@@ -425,10 +452,10 @@ function SkillCard({
                 {marco.progressTotal > 0 && marco.status !== "max" ? (
                   <div className="mt-3">
                     <div className="flex items-baseline justify-between gap-2">
-                      <p className="text-[0.65rem] uppercase tracking-[0.12em] text-ink/40">
+                      <p className="text-[0.8rem] text-ink/65">
                         Progresso do plano
                       </p>
-                      <p className="text-[0.72rem] text-ink/45">
+                      <p className="text-[0.82rem] text-ink/70">
                         {marco.progressDone}/{marco.progressTotal} etapas
                       </p>
                     </div>
@@ -444,14 +471,14 @@ function SkillCard({
                 ) : null}
 
                 {marco.status !== "achieved" && marco.status !== "max" ? (
-                  <p className="mt-2 text-[0.72rem] text-ink/40">{marco.hint}</p>
+                  <p className="mt-2 text-[0.82rem] text-ink/65">{marco.hint}</p>
                 ) : null}
 
                 <div className="mt-3 flex flex-wrap gap-3">
                   {marco.status !== "max" ? (
                     <button
                       type="button"
-                      className="text-xs uppercase tracking-[0.12em] text-moss hover:text-ink disabled:opacity-40"
+                      className="text-xs text-moss hover:text-ink disabled:opacity-40"
                       disabled={marcosLoading || roadmapConfigured === false}
                       onClick={() => void onSuggestMarcos()}
                     >
@@ -465,7 +492,7 @@ function SkillCard({
                   {marco.status === "ready" ? (
                     <button
                       type="button"
-                      className="text-xs uppercase tracking-[0.12em] text-moss hover:text-ink"
+                      className="text-xs text-moss hover:text-ink"
                       onClick={() => onAchieveMarco?.()}
                     >
                       Confirmar marco · subir nível
@@ -495,12 +522,12 @@ function SkillCard({
                             setMarcosErr("");
                           }}
                         >
-                          <span className="text-[0.65rem] uppercase tracking-[0.12em] text-ink/35">
+                          <span className="text-[0.8rem] text-ink/65">
                             Opção {i + 1} · → nível{" "}
                             {Math.min(5, skill.level + 1)}
                           </span>
                           <p className="mt-0.5 text-sm text-ink">{m.title}</p>
-                          <p className="text-[0.78rem] text-ink/45">{m.why}</p>
+                          <p className="text-[0.86rem] text-ink/70">{m.why}</p>
                         </button>
                       </li>
                     ))}
@@ -510,8 +537,8 @@ function SkillCard({
             );
           })()}
 
-          <div className="mt-5 border border-ink/10 p-3 sm:p-4">
-            <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">
+          <div className="xp-practice">
+            <p className="text-[0.8rem] font-medium text-ink/80">
               Registar prática
             </p>
             <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -551,10 +578,10 @@ function SkillCard({
           </div>
 
           {recent.length > 0 ? (
-            <ul className="mt-4 space-y-2">
+            <ul className="xp-log-list">
               {recent.map((l) => (
-                <li key={l.id} className="text-[0.78rem] text-ink/50">
-                  <span className="text-ink/35">{formatDatePt(l.at)}</span>
+                <li key={l.id}>
+                  <span className="text-ink/65">{formatDatePt(l.at)}</span>
                   {l.minutes > 0 ? ` · ${l.minutes} min` : ""}
                   {" — "}
                   {l.note}
@@ -567,7 +594,7 @@ function SkillCard({
           <div className="mt-4 flex flex-wrap gap-4">
             <button
               type="button"
-              className="text-xs uppercase tracking-[0.12em] text-moss hover:text-ink"
+              className="text-xs text-moss hover:text-ink"
               onClick={onPracticeTask}
             >
               Criar tarefa de prática
@@ -575,7 +602,7 @@ function SkillCard({
             {onGenerateSkillRoadmap ? (
               <button
                 type="button"
-                className="text-xs uppercase tracking-[0.12em] text-moss hover:text-ink disabled:opacity-40"
+                className="text-xs text-moss hover:text-ink disabled:opacity-40"
                 disabled={skillRoadmapLoading || roadmapConfigured === false}
                 onClick={() => {
                   setShowRoadmap(true);
@@ -591,7 +618,7 @@ function SkillCard({
             ) : null}
             <button
               type="button"
-              className="text-xs text-ink/35 hover:text-ink"
+              className="text-xs text-ink/65 hover:text-ink"
               onClick={onArchive}
             >
               Arquivar (parar)
@@ -599,20 +626,20 @@ function SkillCard({
           </div>
 
           {showRoadmap && skillRoadmap ? (
-            <div className="mt-5 border border-ink/10 p-3 sm:p-4">
+            <div className="xp-panel">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">
+                <p className="text-[0.8rem] text-ink/65">
                   Roadmap · {skillRoadmap.horizon}
                 </p>
                 <div className="flex flex-wrap items-center gap-3">
                   {progress ? (
-                    <p className="text-[0.65rem] text-ink/45">
+                    <p className="text-[0.8rem] text-ink/70">
                       {progress.done}/{progress.total} etapas
                       {skillRoadmap.completedAt ? " · marco fechado" : ""}
                     </p>
                   ) : null}
                   {skillRoadmap.generatedAt ? (
-                    <p className="text-[0.65rem] text-ink/35">
+                    <p className="text-[0.8rem] text-ink/65">
                       {formatDatePt(skillRoadmap.generatedAt.slice(0, 10))}
                     </p>
                   ) : null}
@@ -622,7 +649,7 @@ function SkillCard({
               {skillRoadmap.priorities.length > 0 ? (
                 <ul className="mt-3 space-y-2">
                   {skillRoadmap.priorities.map((p, i) => (
-                    <li key={`${p.focus}-${i}`} className="text-[0.78rem] text-ink/55">
+                    <li key={`${p.focus}-${i}`} className="text-[0.86rem] text-ink/75">
                       <span className="text-ink/80">{p.focus}</span>
                       {" — "}
                       {p.reason}
@@ -631,7 +658,7 @@ function SkillCard({
                 </ul>
               ) : null}
               {skillRoadmap.plan.length > 0 ? (
-                <ul className="mt-4 space-y-3">
+                <PagedList className="mt-4 space-y-3" label="Páginas do plano">
                   {skillRoadmap.plan.map((item) => (
                     <li
                       key={item.id}
@@ -646,23 +673,23 @@ function SkillCard({
                           onChange={(e) => onTogglePlanItem?.(item, e.target.checked)}
                         />
                         <span className="min-w-0 flex-1">
-                          <span className="block text-[0.65rem] uppercase tracking-[0.12em] text-ink/35">
+                          <span className="block text-[0.8rem] text-ink/65">
                             {item.dayOrWeek}
                             {item.minutes > 0 ? ` · ${item.minutes} min` : ""}
                             {item.taskId ? " · tarefa ligada" : ""}
                           </span>
                           <span
-                            className={`mt-0.5 block text-sm ${item.done ? "text-ink/40 line-through" : "text-ink"}`}
+                            className={`mt-0.5 block text-sm ${item.done ? "text-ink/65 line-through" : "text-ink"}`}
                           >
                             {item.title}
                           </span>
-                          <span className="block text-[0.78rem] text-ink/45">{item.why}</span>
+                          <span className="block text-[0.86rem] text-ink/70">{item.why}</span>
                         </span>
                       </label>
                       {onCreatePlanTask && !item.done ? (
                         <button
                           type="button"
-                          className="shrink-0 text-xs uppercase tracking-[0.12em] text-moss hover:text-ink"
+                          className="shrink-0 text-xs text-moss hover:text-ink"
                           onClick={() => onCreatePlanTask(item)}
                         >
                           {item.taskId ? "Nova tarefa" : "Criar tarefa"}
@@ -670,7 +697,7 @@ function SkillCard({
                       ) : null}
                     </li>
                   ))}
-                </ul>
+                </PagedList>
               ) : null}
             </div>
           ) : null}
@@ -680,7 +707,7 @@ function SkillCard({
           {onRestore ? (
             <button
               type="button"
-              className="text-xs uppercase tracking-[0.12em] text-moss hover:text-ink"
+              className="text-xs text-moss hover:text-ink"
               onClick={onRestore}
             >
               Restaurar
@@ -689,7 +716,7 @@ function SkillCard({
           {onRemove ? (
             <button
               type="button"
-              className="text-xs text-ink/35 hover:text-rust"
+              className="text-xs text-ink/65 hover:text-rust"
               onClick={onRemove}
             >
               Apagar definitivamente
@@ -697,6 +724,7 @@ function SkillCard({
           ) : null}
         </div>
       )}
+      </article>
     </li>
   );
 }
@@ -714,7 +742,7 @@ function vistaFromPath(pathname: string): ExperienciaVista {
 }
 
 export function Experiencia() {
-  const { pathname } = useLocation();
+  const { pathname, hash, key } = useLocation();
   const vista = vistaFromPath(pathname);
   const { state, add, update, archive, restore, remove, log } = useExperiencia();
   const { add: addTask } = useTasks();
@@ -754,6 +782,11 @@ export function Experiencia() {
     });
   }, [list]);
 
+  // O ponto de situação aponta para uma skill: abre-a.
+  useEffect(() => {
+    if (hash.startsWith("#skill-")) setOpenSkillId(hash.slice("#skill-".length));
+  }, [hash, key]);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -783,7 +816,11 @@ export function Experiencia() {
       setSkillRoadmaps(loadSkillRoadmaps());
     }
     window.addEventListener(EXPERIENCIA_ROADMAP_UPDATED_EVENT, reloadRoadmaps);
-    return () => window.removeEventListener(EXPERIENCIA_ROADMAP_UPDATED_EVENT, reloadRoadmaps);
+    const off = onPrefsArrived(reloadRoadmaps);
+    return () => {
+      off();
+      window.removeEventListener(EXPERIENCIA_ROADMAP_UPDATED_EVENT, reloadRoadmaps);
+    };
   }, []);
 
   function onAdd() {
@@ -968,22 +1005,13 @@ export function Experiencia() {
           ficam em Skills.
         </PageHeader>
 
-        <dl className="mt-10 grid gap-6 border-y border-ink/12 py-6 sm:grid-cols-3">
-          <div>
-            <dt className="eyebrow">Activas</dt>
-            <dd className="mt-1 font-display text-2xl font-semibold">{list.length}</dd>
-          </div>
-          <div>
-            <dt className="eyebrow">Paradas</dt>
-            <dd className="mt-1 font-display text-2xl font-semibold">{staleCount}</dd>
-          </div>
-          <div>
-            <dt className="eyebrow">Horizonte</dt>
-            <dd className="mt-1 font-display text-2xl font-semibold">
-              {roadmap?.horizon ?? "—"}
-            </dd>
-          </div>
-        </dl>
+        <ExperienciaMetrics
+          items={[
+            { label: "Activas", value: list.length },
+            { label: "Paradas", value: staleCount, hot: staleCount > 0 },
+            { label: "Horizonte", value: roadmap?.horizon ?? "—" },
+          ]}
+        />
 
         <Section
           title="Gerar"
@@ -1011,7 +1039,7 @@ export function Experiencia() {
               </p>
             ) : null}
             {roadmap?.generatedAt ? (
-              <p className="text-[0.7rem] text-ink/40">
+              <p className="text-[0.82rem] text-ink/65">
                 Gerado {formatDatePt(roadmap.generatedAt.slice(0, 10))} · horizonte{" "}
                 {roadmap.horizon}
               </p>
@@ -1020,13 +1048,13 @@ export function Experiencia() {
           {roadmapErr ? <p className="mt-2 text-sm text-rust">{roadmapErr}</p> : null}
 
           {roadmap ? (
-            <div className="mt-6 space-y-6">
+            <div className="hub-card hub-card-info mt-6 space-y-6">
               <p className="text-sm text-ink/70">{roadmap.summaryPt}</p>
 
               {roadmap.alerts.length > 0 ? (
-                <ul className="space-y-1 border border-ink/10 px-3 py-2">
+                <ul className="xp-panel space-y-1 border-l-4 border-l-amber bg-amber/5">
                   {roadmap.alerts.map((a, i) => (
-                    <li key={`${a.skillId}-${i}`} className="text-[0.78rem] text-rust">
+                    <li key={`${a.skillId}-${i}`} className="text-[0.86rem] text-rust">
                       {skillNameById(list, a.skillId)} — {a.message}
                     </li>
                   ))}
@@ -1035,7 +1063,7 @@ export function Experiencia() {
 
               {roadmap.priorities.length > 0 ? (
                 <div>
-                  <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">
+                  <p className="text-[0.8rem] text-ink/65">
                     Prioridades
                   </p>
                   <ul className="mt-2 space-y-3">
@@ -1046,7 +1074,7 @@ export function Experiencia() {
                         </span>
                         {" — "}
                         {p.focus}
-                        <span className="block text-[0.78rem] text-ink/45">{p.reason}</span>
+                        <span className="block text-[0.86rem] text-ink/70">{p.reason}</span>
                       </li>
                     ))}
                   </ul>
@@ -1056,12 +1084,12 @@ export function Experiencia() {
               {roadmap.plan.length > 0 ? (
                 <div>
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">Plano</p>
-                    <p className="text-[0.65rem] text-ink/40">
+                    <p className="text-[0.8rem] text-ink/65">Plano</p>
+                    <p className="text-[0.8rem] text-ink/65">
                       {roadmapProgress(roadmap).done}/{roadmapProgress(roadmap).total} etapas
                     </p>
                   </div>
-                  <ul className="mt-2 space-y-3">
+                  <PagedList className="mt-2 space-y-3" label="Páginas do plano">
                     {roadmap.plan.map((item) => (
                       <li
                         key={item.id}
@@ -1075,23 +1103,23 @@ export function Experiencia() {
                             onChange={(e) => togglePortfolioPlanItem(item, e.target.checked)}
                           />
                           <span className="min-w-0 flex-1">
-                            <span className="block text-[0.7rem] uppercase tracking-[0.12em] text-ink/35">
+                            <span className="block text-[0.82rem] text-ink/65">
                               {item.dayOrWeek} · {skillNameById(list, item.skillId)}
                               {item.minutes > 0 ? ` · ${item.minutes} min` : ""}
                               {item.taskId ? " · tarefa ligada" : ""}
                             </span>
                             <span
-                              className={`mt-0.5 block text-sm ${item.done ? "text-ink/40 line-through" : "text-ink"}`}
+                              className={`mt-0.5 block text-sm ${item.done ? "text-ink/65 line-through" : "text-ink"}`}
                             >
                               {item.title}
                             </span>
-                            <span className="block text-[0.78rem] text-ink/45">{item.why}</span>
+                            <span className="block text-[0.86rem] text-ink/70">{item.why}</span>
                           </span>
                         </label>
                         {!item.done ? (
                           <button
                             type="button"
-                            className="shrink-0 text-xs uppercase tracking-[0.12em] text-moss hover:text-ink"
+                            className="shrink-0 text-xs text-moss hover:text-ink"
                             onClick={() => createPlanTask(item)}
                           >
                             {item.taskId ? "Nova tarefa" : "Criar tarefa"}
@@ -1099,12 +1127,12 @@ export function Experiencia() {
                         ) : null}
                       </li>
                     ))}
-                  </ul>
+                  </PagedList>
                 </div>
               ) : null}
             </div>
           ) : (
-            <p className="mt-4 text-sm text-ink/45">
+            <p className="mt-4 text-sm text-ink/70">
               Ainda sem roadmap. Gera um a partir das skills activas.
             </p>
           )}
@@ -1121,14 +1149,14 @@ export function Experiencia() {
         </PageHeader>
 
         {archived.length === 0 ? (
-          <p className="mt-10 text-sm text-ink/45">Arquivo vazio.</p>
+          <p className="mt-10 text-sm text-ink/70">Arquivo vazio.</p>
         ) : (
           <Section
             title={`${archived.length} arquivada${archived.length === 1 ? "" : "s"}`}
             mark="soft"
             className="mt-12"
           >
-            <ul className="space-y-0">
+            <PagedList className="xp-skill-list" label="Páginas do arquivo">
               {archived.map((skill) => (
                 <SkillCard
                   key={skill.id}
@@ -1142,7 +1170,7 @@ export function Experiencia() {
                   onPracticeTask={() => undefined}
                 />
               ))}
-            </ul>
+            </PagedList>
           </Section>
         )}
       </>
@@ -1152,30 +1180,20 @@ export function Experiencia() {
   return (
     <>
       <PageHeader title="Skills" mark="moss">
-        Acompanha o que estás a aprender — nível, práticas e roadmap individual. Não é kanban
-        nem finanças.
+        O que estás a aprender: em que nível vais, quando praticaste e qual é o próximo marco.
       </PageHeader>
 
-      <dl className="mt-10 grid gap-6 border-y border-ink/12 py-6 sm:grid-cols-4">
-        <div>
-          <dt className="eyebrow">Activas</dt>
-          <dd className="mt-1 font-display text-2xl font-semibold">{list.length}</dd>
-        </div>
-        <div>
-          <dt className="eyebrow">Áreas</dt>
-          <dd className="mt-1 font-display text-2xl font-semibold">{byArea.length}</dd>
-        </div>
-        <div>
-          <dt className="eyebrow">Paradas</dt>
-          <dd className="mt-1 font-display text-2xl font-semibold">{staleCount}</dd>
-        </div>
-        <div>
-          <dt className="eyebrow">Minutos</dt>
-          <dd className="mt-1 font-display text-2xl font-semibold">
-            {list.reduce((s, sk) => s + practiceMinutesTotal(sk), 0)}
-          </dd>
-        </div>
-      </dl>
+      <ExperienciaMetrics
+        items={[
+          { label: "Activas", value: list.length },
+          { label: "Áreas", value: byArea.length },
+          { label: "Paradas", value: staleCount, hot: staleCount > 0 },
+          {
+            label: "Minutos",
+            value: list.reduce((s, sk) => s + practiceMinutesTotal(sk), 0),
+          },
+        ]}
+      />
 
       {roadmapErr ? <p className="mt-4 text-sm text-rust">{roadmapErr}</p> : null}
 
@@ -1217,7 +1235,7 @@ export function Experiencia() {
       </Section>
 
       {list.length === 0 ? (
-        <p className="mt-14 text-sm text-ink/45">
+        <p className="mt-14 text-sm text-ink/70">
           Ainda sem skills. Adiciona a primeira em cima — ex. uma linguagem, um stack, uma
           competência de negócio.
         </p>
@@ -1230,7 +1248,7 @@ export function Experiencia() {
             hint={`${skills.length} skill${skills.length === 1 ? "" : "s"}`}
             className="mt-14"
           >
-            <ul className="space-y-0">
+            <PagedList className="xp-skill-list" size={6} focusKey={openSkillId} label={`Páginas de ${area}`}>
               {skills.map((skill) => (
                 <SkillCard
                   key={skill.id}
@@ -1253,7 +1271,7 @@ export function Experiencia() {
                   knownAreas={knownAreas}
                 />
               ))}
-            </ul>
+            </PagedList>
           </Section>
         ))
       )}

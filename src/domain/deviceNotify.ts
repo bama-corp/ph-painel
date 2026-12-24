@@ -50,14 +50,18 @@ export function disableDeviceNotifications() {
 }
 
 /** Mostra notificação local se o utilizador activou e a permissão está granted. */
-export function showDeviceNotification(title: string, body?: string) {
+export function showDeviceNotification(
+  title: string,
+  body?: string,
+  opts?: { tag?: string },
+) {
   const prefs = loadDeviceNotifyPrefs();
   if (!prefs.enabled) return;
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   try {
     const n = new Notification(title, {
       body: body || undefined,
-      tag: "ph-tarefas",
+      tag: opts?.tag ?? "ph-tarefas",
       silent: false,
     });
     window.setTimeout(() => n.close(), 12_000);

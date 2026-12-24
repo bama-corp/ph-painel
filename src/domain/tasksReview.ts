@@ -1,4 +1,5 @@
 import type { EntityId } from "./types";
+import { notifyPrefsSaved } from "./cloudPrefs";
 import { buildTcc90WeeklyChecks } from "./lifeRoutine";
 import {
   focusTodayCount,
@@ -42,7 +43,7 @@ export function dueUrgencyClass(u: DueUrgency): string {
   if (u === "overdue") return "text-rust";
   if (u === "today") return "text-pine";
   if (u === "soon") return "text-copper";
-  return "text-ink/35";
+  return "text-ink/70";
 }
 
 export function todayYmd(d = new Date()): string {
@@ -303,6 +304,7 @@ export function markReviewDone(entityId: EntityId, ymd: string) {
     const map = (raw ? JSON.parse(raw) : {}) as Record<string, string>;
     map[entityId] = ymd;
     localStorage.setItem(REVIEW_DONE_KEY, JSON.stringify(map));
+    notifyPrefsSaved();
   } catch {
     /* ignore */
   }
@@ -315,6 +317,7 @@ export function clearReviewDone(entityId: EntityId) {
     const map = JSON.parse(raw) as Record<string, string>;
     delete map[entityId];
     localStorage.setItem(REVIEW_DONE_KEY, JSON.stringify(map));
+    notifyPrefsSaved();
   } catch {
     /* ignore */
   }
@@ -338,6 +341,7 @@ export function markWeeklyReviewDone(entityId: EntityId, weekStart: string) {
     const map = (raw ? JSON.parse(raw) : {}) as Record<string, string>;
     map[entityId] = weekStart;
     localStorage.setItem(WEEKLY_DONE_KEY, JSON.stringify(map));
+    notifyPrefsSaved();
   } catch {
     /* ignore */
   }
@@ -350,6 +354,7 @@ export function clearWeeklyReviewDone(entityId: EntityId) {
     const map = JSON.parse(raw) as Record<string, string>;
     delete map[entityId];
     localStorage.setItem(WEEKLY_DONE_KEY, JSON.stringify(map));
+    notifyPrefsSaved();
   } catch {
     /* ignore */
   }

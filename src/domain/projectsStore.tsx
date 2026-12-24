@@ -8,15 +8,19 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { dropDeletedElsewhere, settleSent } from "./syncLists";
 import type { EntityId } from "./types";
 import {
   createProject,
   loadProjects,
   mergeProjects,
   normalizePhases,
+  normalizeProjectPlan,
   saveProjects,
   touchProject,
   type Project,
+  type ProjectPlan,
+  type ProjectPriority,
   type ProjectStatus,
 } from "./projects";
 import {
@@ -31,10 +35,14 @@ type ProjectDraft = {
   note?: string;
   status?: ProjectStatus;
   due?: string;
+  startsAt?: string;
   entityId?: EntityId;
   skillId?: string;
+  category?: string;
+  priority?: ProjectPriority | null;
   phases?: Project["phases"];
   catalogSlug?: string;
+  plan?: ProjectPlan;
 };
 
 export type ProjectsSyncStatus = "local" | "loading" | "synced" | "saving" | "error" | "offline";
@@ -47,7 +55,21 @@ type ProjectsApi = {
   update: (
     id: string,
     patch: Partial<
-      Pick<Project, "name" | "note" | "status" | "due" | "entityId" | "skillId" | "phases" | "catalogSlug">
+      Pick<
+        Project,
+        | "name"
+        | "note"
+        | "status"
+        | "due"
+        | "startsAt"
+        | "entityId"
+        | "skillId"
+        | "category"
+        | "priority"
+        | "phases"
+        | "catalogSlug"
+        | "plan"
+      >
     >,
   ) => { ok: true } | { ok: false; reason: string };
   remove: (id: string) => void;
@@ -92,6 +114,7 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
   projectsRef.current = projects;
 
   const persistLocal = useCallback((next: Project[]) => {
+    projectsRef.current = next;
     setProjects(next);
     saveProjects(next);
   }, []);
@@ -151,8 +174,9 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
         scheduleRetry();
         return;
       }
-      dirtyRef.current.delete(toPush[0].id);
-      persistLocal(projectsRef.current.map((x) => (x.id === r.project.id ? r.project : x)));
+      const settled = settleSent(projectsRef.current, toPush, [r.project]);
+      for (const id of settled.done) dirtyRef.current.delete(id);
+      persistLocal(settled.list);
     } else if (toPush.length > 1) {
       const r = await pushRemoteProjects(toPush);
       if (!r.ok) {
@@ -161,9 +185,13 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
         scheduleRetry();
         return;
       }
-      for (const x of toPush) dirtyRef.current.delete(x.id);
-      persistLocal(mergeProjects(projectsRef.current, r.projects));
+      const settled = settleSent(projectsRef.current, toPush, r.projects);
+      for (const id of settled.done) dirtyRef.current.delete(id);
+      persistLocal(settled.list);
     }
+    // Marcas do que já não existe não têm nada para enviar.
+    const here = new Set(projectsRef.current.map((r) => r.id));
+    for (const id of [...dirtyRef.current]) if (!here.has(id)) dirtyRef.current.delete(id);
     saveIdSet(DIRTY_KEY, dirtyRef.current);
     retryAttempt.current = 0;
     setSyncStatus("synced");
@@ -201,7 +229,10 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
         setSyncError(remote.reason);
         return;
       }
-      const merged = mergeProjects(loadProjects(), remote.projects).filter(
+      const merged = mergeProjects(
+        dropDeletedElsewhere(loadProjects(), remote.projects, dirtyRef.current),
+        remote.projects,
+      ).filter(
         (p) => !pendingDeleteRef.current.has(p.id),
       );
       persistLocal(merged);
@@ -235,14 +266,15 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
       const name = draft.name.trim();
       if (!name) return { ok: false, reason: "Indica o nome do projecto." };
       const created = createProject({ ...draft, name });
-      persist([created, ...projects], [created.id]);
+      persist([created, ...projectsRef.current], [created.id]);
       return { ok: true, id: created.id };
     },
-    [persist, projects],
+    [persist],
   );
 
   const update: ProjectsApi["update"] = useCallback(
     (id, patch) => {
+      const projects = projectsRef.current;
       const target = projects.find((p) => p.id === id);
       if (!target) return { ok: false, reason: "Projecto em falta." };
       const next = projects.map((p) =>
@@ -258,22 +290,26 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
               phases: patch.phases !== undefined ? normalizePhases(patch.phases) : p.phases,
               catalogSlug:
                 patch.catalogSlug !== undefined ? patch.catalogSlug.trim() : p.catalogSlug,
+              startsAt: patch.startsAt !== undefined ? patch.startsAt.trim() : p.startsAt,
+              category: patch.category !== undefined ? patch.category.trim() : p.category,
+              priority: patch.priority !== undefined ? patch.priority : p.priority,
+              plan: patch.plan !== undefined ? normalizeProjectPlan(patch.plan) : p.plan,
             })
           : p,
       );
       persist(next, [id]);
       return { ok: true };
     },
-    [persist, projects],
+    [persist],
   );
 
   const remove: ProjectsApi["remove"] = useCallback(
     (id) => {
-      persistLocal(projects.filter((p) => p.id !== id));
+      persistLocal(projectsRef.current.filter((p) => p.id !== id));
       markPendingDelete(id);
       scheduleFlush();
     },
-    [markPendingDelete, persistLocal, scheduleFlush, projects],
+    [markPendingDelete, persistLocal, scheduleFlush],
   );
 
   const value = useMemo(

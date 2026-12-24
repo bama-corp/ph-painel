@@ -1,17 +1,25 @@
 import { activeCompanies } from "./companies";
 import { ENTITY, entityMeta } from "./labels";
+import {
+  migrateProjectRecord,
+  normalizePhasesV2,
+  normalizePriority,
+  normalizeProjectPlan,
+  phaseIsDone,
+  syncPhaseFields,
+  type ProjectPhaseV2,
+  type ProjectPlan,
+  type ProjectPriority,
+} from "./projectPlan";
 import type { AppState, EntityId } from "./types";
 import { COMPANIES } from "./types";
 
 export type ProjectStatus = "activo" | "parado" | "fechado";
 
-export type ProjectPhase = {
-  id: string;
-  title: string;
-  /** YYYY-MM-DD. Vazio = sem prazo. */
-  due: string;
-  done: boolean;
-};
+/** Fase / marco do projecto (schema v2; `done` mantém a UI actual). */
+export type ProjectPhase = ProjectPhaseV2;
+
+export type { ProjectPlan, ProjectPriority };
 
 export type Project = {
   id: string;
@@ -28,9 +36,17 @@ export type Project = {
   /** Slug da Biblioteca PH, se criado a partir do catálogo. */
   catalogSlug: string;
   updatedAt: string;
+  /** 2 = planeamento estruturado (`plan`, prioridade, etc.). */
+  version: 2;
+  category: string;
+  priority: ProjectPriority | null;
+  /** YYYY-MM-DD */
+  startsAt: string;
+  plan: ProjectPlan;
 };
 
 export const PROJECTS_STORAGE_KEY = "ph-projectos-v1";
+export const PROJECT_SCHEMA_VERSION = 2 as const;
 
 export const PROJECT_STATUS_LABEL: Record<ProjectStatus, string> = {
   activo: "Activo",
@@ -70,35 +86,22 @@ function normalizeEntity(raw: unknown): EntityId {
 }
 
 export function createPhase(title: string, due = "", done = false): ProjectPhase {
-  return { id: phaseUid(), title: title.trim(), due: normalizeDue(due), done };
+  return syncPhaseFields({
+    id: phaseUid(),
+    title: title.trim(),
+    due: normalizeDue(due),
+    done,
+  });
 }
 
+/** @deprecated preferir normalizePhasesV2 */
 export function normalizePhases(raw: unknown): ProjectPhase[] {
-  if (!Array.isArray(raw)) return [];
-  const out: ProjectPhase[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
-    const s = item as Record<string, unknown>;
-    const title = typeof s.title === "string" ? s.title.trim() : "";
-    if (!title) continue;
-    const id =
-      typeof s.id === "string" && s.id.trim()
-        ? s.id.trim()
-        : `ph-${out.length}-${Math.random().toString(36).slice(2, 7)}`;
-    out.push({
-      id,
-      title,
-      due: normalizeDue(s.due),
-      done: Boolean(s.done),
-    });
-    if (out.length >= 40) break;
-  }
-  return out;
+  return normalizePhasesV2(raw);
 }
 
 export function phasesProgress(phases: ProjectPhase[]): { done: number; total: number; pct: number } {
   const total = phases.length;
-  const done = phases.filter((p) => p.done).length;
+  const done = phases.filter((p) => phaseIsDone(p)).length;
   const pct = total <= 0 ? 0 : Math.round((100 * done) / total);
   return { done, total, pct };
 }
@@ -112,21 +115,33 @@ export function createProject(draft: {
   note?: string;
   status?: ProjectStatus;
   due?: string;
+  startsAt?: string;
   entityId?: EntityId;
   skillId?: string;
+  category?: string;
+  priority?: ProjectPriority | null;
   phases?: ProjectPhase[];
   catalogSlug?: string;
+  plan?: ProjectPlan;
 }): Project {
+  const note = (draft.note ?? "").trim();
+  const plan = normalizeProjectPlan(draft.plan ?? {});
+  if (!plan.objective && note) plan.objective = note.slice(0, 2000);
   return {
     id: uid(),
     name: draft.name.trim(),
-    note: (draft.note ?? "").trim(),
+    note,
     status: draft.status ?? "activo",
     due: normalizeDue(draft.due),
+    startsAt: normalizeDue(draft.startsAt),
     entityId: draft.entityId ?? "pessoal",
     skillId: (draft.skillId ?? "").trim(),
-    phases: normalizePhases(draft.phases),
+    category: String(draft.category ?? "").trim().slice(0, 60),
+    priority: draft.priority === undefined ? null : normalizePriority(draft.priority),
+    phases: normalizePhasesV2(draft.phases),
     catalogSlug: (draft.catalogSlug ?? "").trim(),
+    plan,
+    version: PROJECT_SCHEMA_VERSION,
     updatedAt: nowIso(),
   };
 }
@@ -144,15 +159,17 @@ export function draftProjectFromCatalogItem(item: {
   entityId: EntityId;
   catalogSlug: string;
   phases: ProjectPhase[];
+  plan: ProjectPlan;
 } {
   const title = item.title.trim() || item.id;
   const noteParts = [
     (item.description ?? "").trim(),
     item.url ? `Origem: ${item.url}` : "",
   ].filter(Boolean);
+  const note = noteParts.join("\n\n");
   return {
     name: title,
-    note: noteParts.join("\n\n"),
+    note,
     entityId: "pessoal",
     catalogSlug: item.id.trim(),
     phases: [
@@ -160,6 +177,7 @@ export function draftProjectFromCatalogItem(item: {
       createPhase("Execução"),
       createPhase("Revisão / fecho"),
     ],
+    plan: { objective: note.slice(0, 2000) || title },
   };
 }
 
@@ -171,6 +189,8 @@ export function findProjectByCatalogSlug(
   if (!id) return undefined;
   return projects.find((p) => p.catalogSlug === id && p.status !== "fechado");
 }
+
+export { normalizeProjectPlan } from "./projectPlan";
 
 export function coerceProject(x: unknown): Project | null {
   if (!x || typeof x !== "object") return null;
@@ -184,7 +204,7 @@ export function coerceProject(x: unknown): Project | null {
       : typeof p.updated_at === "string" && p.updated_at
         ? p.updated_at
         : nowIso();
-  return {
+  const base = {
     id: p.id,
     name,
     note: typeof p.note === "string" ? p.note : "",
@@ -197,7 +217,7 @@ export function coerceProject(x: unknown): Project | null {
         : typeof p.skill_id === "string"
           ? p.skill_id.trim()
           : "",
-    phases: normalizePhases(p.phases),
+    phases: normalizePhasesV2(p.phases),
     catalogSlug:
       typeof p.catalogSlug === "string"
         ? p.catalogSlug.trim()
@@ -205,7 +225,13 @@ export function coerceProject(x: unknown): Project | null {
           ? p.catalog_slug.trim()
           : "",
     updatedAt,
+    version: p.version === 2 ? 2 : 2,
+    category: typeof p.category === "string" ? p.category.trim().slice(0, 60) : "",
+    priority: normalizePriority(p.priority),
+    startsAt: normalizeDue(p.startsAt ?? p.starts_at),
+    plan: normalizeProjectPlan(p.plan),
   };
+  return migrateProjectRecord(base);
 }
 
 export function loadProjects(): Project[] {

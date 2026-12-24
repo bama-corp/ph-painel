@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import { liveRoveStatus, roveCounts, roveMrr, unitEconomics } from "../domain/engine";
 import { ENTITY } from "../domain/labels";
+import { matchesText } from "../domain/ledgerEdit";
 import { formatDatePt } from "../domain/money";
 import { pluralClientUrl } from "../domain/pluralRemote";
 import { useStore } from "../domain/store";
 import type { RoveProduct, RoveStatus } from "../domain/types";
 import { CompanyAccounts, CompanyOutlook, CompanyRecentMoves, CompanyRecurring } from "../ui/CompanyOps";
-import { Money } from "../ui/Money";
+import { KzInput, Money } from "../ui/Money";
 import { MoveForm } from "../ui/MoveForm";
 import { Mark, PageHeader, Section, Stat, TotalRow } from "../ui/Page";
+import { Pager, usePager } from "../ui/Pager";
 import { Select } from "../ui/Select";
 
 const meta = ENTITY.rove;
@@ -30,6 +32,10 @@ const ST: { id: RoveStatus; label: string }[] = [
   { id: "potencial", label: "Potencial" },
 ];
 
+const CLIENTS_PER_PAGE = 10;
+
+const CLIENT_RANK: Partial<Record<RoveStatus, number>> = { em_atraso: 0, vence_em_breve: 1 };
+
 function formatSyncAt(iso: string | null) {
   if (!iso) return null;
   try {
@@ -45,13 +51,29 @@ function formatSyncAt(iso: string | null) {
 }
 
 export function Rove() {
-  const { state, setClient, pluralSync, syncPlural } = useStore();
+  const { state, setClient, setDeclared, pluralSync, syncPlural } = useStore();
+  const [query, setQuery] = useState("");
   const linked = pluralSync.linked || pluralSync.status === "ok" || pluralSync.status === "syncing";
   const counts = roveCounts(state);
   const mrr = roveMrr(state);
   const netflix = unitEconomics(state, "netflix");
   const iptv = unitEconomics(state, "iptv");
   const syncLabel = formatSyncAt(pluralSync.at);
+  // Quem está em atraso primeiro; o resto mantém a ordem original.
+  const statusLabel = (s: RoveStatus) => ST.find((x) => x.id === s)?.label ?? s;
+  const found = state.roveClients.filter((c) =>
+    matchesText(query, c.name, c.product, statusLabel(liveRoveStatus(c, state.asOf)), String(c.price)),
+  );
+  const clients = [...found].sort(
+    (a, b) =>
+      (CLIENT_RANK[liveRoveStatus(a, state.asOf)] ?? 2) -
+      (CLIENT_RANK[liveRoveStatus(b, state.asOf)] ?? 2),
+  );
+
+  const pager = usePager(
+    clients.map((c) => c.id),
+    CLIENTS_PER_PAGE,
+  );
 
   useEffect(() => {
     if (!linked) return;
@@ -69,19 +91,19 @@ export function Rove() {
 
       <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         {linked ? (
-          <span className="text-ink/55">
+          <span className="text-ink/75">
             Fonte: <span className="text-ink">Plural</span>
-            <span className="text-ink/40"> · operação no Plural · dinheiro aqui</span>
-            {syncLabel ? <span className="text-ink/40"> · sync {syncLabel}</span> : null}
+            <span className="text-ink/65"> · operação no Plural · dinheiro aqui</span>
+            {syncLabel ? <span className="text-ink/65"> · sync {syncLabel}</span> : null}
             {pluralSync.status === "syncing" ? (
-              <span className="text-ink/40"> · a sincronizar…</span>
+              <span className="text-ink/65"> · a sincronizar…</span>
             ) : null}
             {pluralSync.status === "error" && pluralSync.error ? (
               <span className="text-rust"> · {pluralSync.error}</span>
             ) : null}
           </span>
         ) : (
-          <span className="text-ink/40">
+          <span className="text-ink/65">
             Sem ponte Plural — define PLURAL_API_URL e PLURAL_API_KEY no servidor (.env).
           </span>
         )}
@@ -112,12 +134,42 @@ export function Rove() {
         }
       />
 
+      {linked ? null : (
+        <div className="mt-6 flex flex-wrap gap-4">
+          <label className="field-label form-amount">
+            Receita declarada / mês
+            <KzInput
+              className="field num text-sm font-normal text-ink"
+              value={state.declared.roveRevenue}
+              onValue={(roveRevenue) => setDeclared({ roveRevenue })}
+            />
+          </label>
+          <label className="field-label form-amount">
+            Lucro declarado / mês
+            <KzInput
+              className="field num text-sm font-normal text-ink"
+              value={state.declared.roveProfit}
+              onValue={(roveProfit) => setDeclared({ roveProfit })}
+            />
+          </label>
+        </div>
+      )}
+
       <CompanyRecentMoves entity="rove" />
 
-      <div className="mt-10 flex flex-wrap gap-x-7 gap-y-2 border-y border-ink/10 py-4 text-sm">
+      <div
+        className="mt-10 flex flex-wrap items-baseline gap-x-7 gap-y-2 border-y border-ink/10 py-4 text-sm"
+      >
         {ST.map((s) => (
-          <span key={s.id} className="text-ink/60">
-            {s.label} <span className="num text-ink">{counts[s.id]}</span>
+          <span key={s.id} className="text-ink/75">
+            {s.label}{" "}
+            <span
+              className={`num text-lg font-semibold ${
+                s.id === "em_atraso" && counts.em_atraso > 0 ? "text-rust" : "text-ink"
+              }`}
+            >
+              {counts[s.id]}
+            </span>
           </span>
         ))}
       </div>
@@ -130,11 +182,25 @@ export function Rove() {
       <CompanyRecurring entity="rove" showProduct />
 
       <Section
+        id="clientes"
         title="Clientes"
         mark={meta.tone}
         hint={linked ? "Só leitura — edita no painel Plural e sincroniza." : undefined}
       >
-        <div className="table-scroll">
+        <label className="field-label mb-4 block max-w-md">
+          <span className="sr-only">Procurar clientes</span>
+          <input
+            type="search"
+            className="field font-normal text-ink"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Procurar por nome, plano ou estado…"
+          />
+        </label>
+        {query.trim() && clients.length === 0 ? (
+          <p className="mb-4 text-sm text-ink/70">Nenhum cliente com «{query.trim()}».</p>
+        ) : null}
+        <div ref={pager.topRef} className="table-scroll scroll-mt-6">
           <table className="w-full min-w-[640px] text-left text-sm">
             <thead>
               <tr className="border-b border-ink/15">
@@ -148,11 +214,14 @@ export function Rove() {
               </tr>
             </thead>
             <tbody>
-              {state.roveClients.map((c) => {
+              {clients.slice(pager.start, pager.end).map((c) => {
                 const live = liveRoveStatus(c, state.asOf);
                 const pluralHref = linked ? pluralClientUrl(c.id) : null;
                 return (
-                  <tr key={c.id} className="border-b border-ink/[0.06]">
+                  <tr
+                    key={c.id}
+                    className="border-b border-ink/[0.06]"
+                  >
                     <td className="py-3 pr-3">
                       {linked ? (
                         pluralHref ? (
@@ -176,7 +245,7 @@ export function Rove() {
                         />
                       )}
                     </td>
-                    <td className="py-3 pr-3 text-ink/55">{c.product}</td>
+                    <td className="py-3 pr-3 text-ink/75">{c.product}</td>
                     <td className="py-3 pr-3">
                       <Money n={c.price} />
                     </td>
@@ -193,7 +262,7 @@ export function Rove() {
                             href={pluralHref}
                             target="_blank"
                             rel="noreferrer"
-                            className="text-xs text-ink/45 hover:text-ink"
+                            className="text-xs text-ink/70 hover:text-ink"
                           >
                             Plural ↗
                           </a>
@@ -206,6 +275,14 @@ export function Rove() {
             </tbody>
           </table>
         </div>
+        <Pager
+          page={pager.page}
+          pages={pager.pages}
+          total={clients.length}
+          size={CLIENTS_PER_PAGE}
+          label="Páginas dos clientes"
+          onPage={pager.go}
+        />
         {!linked ? <AddClient /> : null}
       </Section>
 
@@ -222,7 +299,7 @@ function Unit({ title, u }: { title: string; u: ReturnType<typeof unitEconomics>
         <h2 className="section-title">{title}</h2>
         <span className="sep-line ml-2 hidden flex-1 sm:block" />
       </div>
-      <p className="mt-3 text-sm text-ink/45">{u.n} clientes a contar para MRR</p>
+      <p className="mt-3 text-sm text-ink/70">{u.n} clientes a contar para MRR</p>
       <ul className="mt-4">
         <li className="ledger-row">
           <span className="text-ink/65">Receita por cliente</span>
@@ -253,10 +330,12 @@ function Status({ live, stored }: { live: RoveStatus; stored: RoveStatus }) {
       : live === "vence_em_breve"
         ? "text-copper"
         : live === "potencial"
-          ? "text-ink/35"
+          ? "text-ink/65"
           : "text-pine";
+  const badge =
+    live === "em_atraso" ? "badge-atrasado" : live === "vence_em_breve" ? "badge-aviso" : color;
   return (
-    <span className={color} title={stored !== live ? `guardado: ${stored}` : undefined}>
+    <span className={badge} title={stored !== live ? `guardado: ${stored}` : undefined}>
       {label}
     </span>
   );

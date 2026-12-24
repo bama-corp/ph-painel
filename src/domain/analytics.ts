@@ -24,6 +24,8 @@ export type ExecutiveCard = {
   /** Segunda métrica opcional (ex. atraso, por registar). */
   secondary?: number;
   secondaryLabel?: string;
+  /** A segunda métrica é uma contagem (ex. clientes), não Kz. */
+  secondaryIsCount?: boolean;
   /** Delta vs mês anterior (Kz), se calculável. */
   delta?: number | null;
   status: KpiStatus;
@@ -291,8 +293,9 @@ export function buildExecutiveCards(state: AppState, month = state.month): Execu
       id: "mrr",
       title: "Plural MRR",
       value: plural.mrr,
-      secondary: atraso,
-      secondaryLabel: "em atraso",
+      secondary: atraso > 0 ? atraso : undefined,
+      secondaryLabel: atraso === 1 ? "cliente em atraso" : "clientes em atraso",
+      secondaryIsCount: true,
       status: mrrStatus,
       href: "/plural",
       decision: atraso > 0 ? "Cobrar ou suspender no Plural." : "MRR estável — confirma sync.",

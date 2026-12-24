@@ -67,24 +67,24 @@ export function Login() {
           <Mark tone="soft" />
         </div>
 
-        <p className="mt-5 text-center text-sm leading-relaxed text-ink/55">
+        <p className="mt-5 text-center text-sm leading-relaxed text-ink/75">
           Painel privado. Entra para continuar.
         </p>
 
         <div className="mt-8 border-t border-ink/10 pt-7">
           {!ready ? (
-            <p className="text-center text-sm text-ink/45">A verificar sessão…</p>
+            <p className="text-center text-sm text-ink/70">A verificar sessão…</p>
           ) : !configured ? (
-            <p className="text-center text-sm leading-relaxed text-ink/55">
+            <p className="text-center text-sm leading-relaxed text-ink/75">
               Auth ainda não está configurada no servidor. Define{" "}
               <span className="num text-ink/70">AUTH_*</span> no ambiente.
             </p>
           ) : (
             <form onSubmit={onSubmit} className="space-y-6">
               <label className="block">
-                <span className="eyebrow text-ink/40">Nome ou email</span>
+                <span className="eyebrow text-ink/65">Nome ou email</span>
                 <input
-                  className="mt-2 w-full border-b border-ink/25 bg-transparent py-2.5 font-display text-xl tracking-tight text-ink outline-none transition-[border-color] placeholder:text-ink/25 focus:border-ink"
+                  className="mt-2 w-full border-b border-ink/25 bg-transparent py-2.5 font-display text-xl tracking-tight text-ink outline-none transition-[border-color] placeholder:text-ink/50 focus:border-ink"
                   autoComplete="username"
                   value={loginId}
                   onChange={(e) => setLoginId(e.target.value)}
@@ -94,9 +94,9 @@ export function Login() {
                 />
               </label>
               <label className="block">
-                <span className="eyebrow text-ink/40">Senha</span>
+                <span className="eyebrow text-ink/65">Senha</span>
                 <input
-                  className="mt-2 w-full border-b border-ink/25 bg-transparent py-2.5 text-base tracking-wide text-ink outline-none transition-[border-color] placeholder:text-ink/25 focus:border-ink"
+                  className="mt-2 w-full border-b border-ink/25 bg-transparent py-2.5 text-base tracking-wide text-ink outline-none transition-[border-color] placeholder:text-ink/50 focus:border-ink"
                   type="password"
                   autoComplete="current-password"
                   value={password}
@@ -115,12 +115,12 @@ export function Login() {
               <div className="flex flex-col items-center gap-3 pt-1 sm:flex-row sm:justify-between">
                 <button
                   type="submit"
-                  className="btn-solid min-h-12 w-full px-8 text-[0.72rem] uppercase tracking-[0.16em] disabled:opacity-40 sm:w-auto"
+                  className="btn-solid min-h-12 w-full px-8 text-[0.82rem] disabled:opacity-40 sm:w-auto"
                   disabled={busy || !loginId.trim() || !password}
                 >
                   {busy ? "A entrar…" : "Entrar"}
                 </button>
-                <span className="text-[0.68rem] uppercase tracking-[0.14em] text-ink/30">
+                <span className="text-[0.8rem] text-ink/60">
                   Sessão · 14 dias
                 </span>
               </div>

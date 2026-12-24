@@ -12,11 +12,12 @@ import {
   recurringPlanned,
 } from "../domain/engine";
 import { entityMeta, type EntityTone } from "../domain/labels";
-import { formatDatePt, kz, monthLabel } from "../domain/money";
+import { formatDatePt, kz, monthLabel, todayIso } from "../domain/money";
 import { useStore } from "../domain/store";
 import type { CostNature, EntityId, RoveProduct } from "../domain/types";
 import { Money } from "./Money";
 import { Section, Stat, TotalRow } from "./Page";
+import { PagedList } from "./Pager";
 import { Select } from "./Select";
 
 const NATURE_OPTS: { value: CostNature; label: string }[] = [
@@ -48,35 +49,39 @@ export function CompanyOutlook({
   const caixa = liquidityByEntity(state, entity);
 
   return (
-    <dl className="mt-14 grid gap-10 sm:grid-cols-2">
-      <Stat label="Caixa actual" n={caixa} mark={tone} />
-      <Stat label={`Receita ${monthLabel(state.month)}`} n={o.receita} mark={tone} />
-      <Stat label="Despesas registadas" n={o.desp} mark="soft" />
-      <Stat
-        label="Lucro registado"
-        n={o.lucroRegistado}
-        mark={tone}
-        note={
-          o.porRegistar > 0
-            ? `Ainda faltam ~${kz(o.porRegistar)} de custos planeados por registar.`
-            : undefined
-        }
-      />
-      <Stat
-        label="Custos planeados (recorrentes)"
-        n={o.planned}
-        mark="soft"
-        note="Inventário abaixo — não move caixa até registares no mês."
-      />
-      <Stat
-        label="Lucro esperado"
-        n={o.lucroEsperado}
-        mark={o.lucroEsperado < o.lucroRegistado - 1 ? "rust" : tone}
-        note="Receita − max(registado, planeado). Se o planeado > registado, o lucro «real» ainda vai cair."
-      />
-      <Stat label="Equity" n={o.equity} mark={tone} note="Caixa + a receber − a pagar + bens." />
-      {extra}
-    </dl>
+    <>
+      <dl className="mt-6 grid gap-3 sm:grid-cols-3 sm:gap-4">
+        <Stat label="Caixa actual" n={caixa} mark={tone} />
+        <Stat label={`Receita ${monthLabel(state.month)}`} n={o.receita} mark={tone} />
+        <Stat
+          label="Lucro esperado"
+          n={o.lucroEsperado}
+          tone={o.lucroEsperado < -0.001 ? "out" : undefined}
+          mark={o.lucroEsperado < o.lucroRegistado - 1 ? "rust" : tone}
+          alert={o.porRegistar > 1}
+          note={
+            o.porRegistar > 1
+              ? `Já conta com ${kz(o.porRegistar)} de custos planeados, ainda por registar.`
+              : "Receita menos os custos do mês."
+          }
+        />
+      </dl>
+      <details className="more-numbers">
+        <summary>Mais números</summary>
+        <dl className="mt-3 grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+          <Stat label="Lucro registado" n={o.lucroRegistado} mark={tone} note="Só o que já entrou no registo." />
+          <Stat label="Despesas registadas" n={o.desp} mark="soft" />
+          <Stat
+            label="Custos planeados"
+            n={o.planned}
+            mark="soft"
+            note="Recorrentes. Não mexem na caixa até os registares."
+          />
+          <Stat label="Equity" n={o.equity} mark={tone} note="Caixa + a receber − a pagar + bens." />
+          {extra}
+        </dl>
+      </details>
+    </>
   );
 }
 
@@ -111,12 +116,12 @@ export function CompanyAccounts({ entity }: { entity: Exclude<EntityId, "pessoal
           mark={meta.tone}
           hint="A receber / a pagar desta empresa (não é liquidez pessoal)."
         >
-          <ul>
+          <PagedList label="Páginas de contas correntes">
             {parties.map((p) => (
               <li key={p.id} className="ledger-row">
                 <span className="text-ink/65">
                   {p.name}{" "}
-                  <span className="text-ink/35">
+                  <span className="text-ink/65">
                     ({p.side === "receber" ? "a receber" : "a pagar"})
                   </span>
                 </span>
@@ -126,7 +131,7 @@ export function CompanyAccounts({ entity }: { entity: Exclude<EntityId, "pessoal
                 />
               </li>
             ))}
-          </ul>
+          </PagedList>
           <div className="mt-4">
             <div className="ledger-row">
               <span className="text-ink/65">A receber</span>
@@ -186,11 +191,11 @@ export function CompanyRecurring({
 
   return (
     <Section
-      title="Custos recorrentes"
+      id="custos" title="Custos recorrentes"
       mark={meta.tone as EntityTone}
       hint="Planeamento mensal — inventário do que a empresa deve pagar todo o mês. Só entra no lucro quando registares a despesa."
     >
-      <ul className="space-y-0">
+      <PagedList className="space-y-0" label="Páginas dos custos">
         {rows.map((row) => (
           <li
             key={row.id}
@@ -238,7 +243,7 @@ export function CompanyRecurring({
                 />
               </label>
             ) : null}
-            <label className="flex items-center gap-2 pb-2 text-sm text-ink/60">
+            <label className="flex items-center gap-2 pb-2 text-sm text-ink/75">
               <input
                 type="checkbox"
                 checked={row.active !== false}
@@ -259,10 +264,10 @@ export function CompanyRecurring({
             </button>
           </li>
         ))}
-      </ul>
+      </PagedList>
 
       {rows.length === 0 ? (
-        <p className="text-sm text-ink/45">
+        <p className="text-sm text-ink/70">
           Ainda sem custos planeados — adiciona o fixo (renda, salários, plataformas…).
         </p>
       ) : null}
@@ -310,22 +315,17 @@ export function CompanyRecurring({
   );
 }
 
-/** Últimos movimentos desta empresa — com apagar (correcção). */
-export function CompanyRecentMoves({
-  entity,
-  limit = 12,
-}: {
-  entity: Exclude<EntityId, "pessoal">;
-  limit?: number;
-}) {
+/** Movimentos desta empresa, do mais recente para o mais antigo — com apagar (correcção). */
+export function CompanyRecentMoves({ entity }: { entity: Exclude<EntityId, "pessoal"> }) {
   const { state, removeMovement } = useStore();
   const meta = entityMeta(state, entity);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [err, setErr] = useState("");
-  const rows = [...state.movements]
+  // O ledger guarda o mais recente primeiro; a ordenação por data é estável.
+  const rows = state.movements
     .filter((m) => m.entityId === entity)
-    .reverse()
-    .slice(0, limit);
+    .sort((a, b) => b.at.slice(0, 10).localeCompare(a.at.slice(0, 10)));
+  const today = todayIso();
 
   function onDelete(id: string) {
     if (confirmId !== id) {
@@ -348,7 +348,7 @@ export function CompanyRecentMoves({
       mark={meta.tone}
       hint={
         <>
-          Errou um registo? Apaga aqui (dois cliques: Apagar → Confirmar). Lista completa em{" "}
+          Errou um registo? Apaga aqui (dois cliques: Apagar → Confirmar). Filtros por conta em{" "}
           <Link to="/movimentos" className="border-b border-ink/25 hover:border-ink">
             Registo
           </Link>
@@ -357,10 +357,12 @@ export function CompanyRecentMoves({
       }
     >
       {rows.length === 0 ? (
-        <p className="text-sm text-ink/45">Ainda sem movimentos nesta empresa.</p>
+        <p className="text-sm text-ink/70">Ainda sem movimentos nesta empresa.</p>
       ) : (
-        <ul className="space-y-0">
-          {rows.map((m) => (
+        <PagedList className="space-y-0" resetKey={entity} onPageChange={() => setConfirmId(null)} label="Páginas dos movimentos">
+          {rows.map((m) => {
+            const isToday = m.at.slice(0, 10) === today;
+            return (
             <li
               key={m.id}
               className="flex flex-wrap items-baseline justify-between gap-3 border-b border-ink/[0.07] py-3 first:pt-0 last:border-0"
@@ -368,8 +370,9 @@ export function CompanyRecentMoves({
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-ink">
                   {KIND_LABEL[m.kind]} · <Money n={m.amount} />
+                  {isToday ? <span className="badge-hoje ml-2 align-middle">Hoje</span> : null}
                 </p>
-                <p className="mt-0.5 text-xs text-ink/40">
+                <p className="mt-0.5 text-xs text-ink/65">
                   {formatDatePt(m.at)}
                   {m.category ? ` · ${m.category}` : ""}
                   {m.note ? ` · ${m.note}` : ""}
@@ -378,15 +381,16 @@ export function CompanyRecentMoves({
               <button
                 type="button"
                 className={`btn-ghost shrink-0 py-1 text-xs ${
-                  confirmId === m.id ? "border-rust/40 text-rust" : "text-ink/40"
+                  confirmId === m.id ? "border-rust/40 text-rust" : "text-ink/65"
                 }`}
                 onClick={() => onDelete(m.id)}
               >
                 {confirmId === m.id ? "Confirmar apagar" : "Apagar"}
               </button>
             </li>
-          ))}
-        </ul>
+            );
+          })}
+        </PagedList>
       )}
       {err ? <p className="mt-3 text-sm text-rust">{err}</p> : null}
     </Section>

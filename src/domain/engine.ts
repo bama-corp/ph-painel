@@ -858,7 +858,11 @@ function accountEntity(state: AppState, ep: Endpoint): EntityId | null {
  * Invariantes de movimento no domínio (não só UI).
  * transferencia => mesma entidade; cross-entity exige kind apropriado.
  */
-export function validateMovement(state: AppState, m: Omit<Movement, "id"> | Movement): string | null {
+export function validateMovement(
+  state: AppState,
+  m: Omit<Movement, "id"> | Movement,
+  opts: { noEnvelope?: boolean } = {},
+): string | null {
   if (!(m.amount > 0)) return "Valor inválido.";
 
   // C2: alocação só via applyAllocate / Meter (tecto allocatable).
@@ -948,8 +952,8 @@ export function validateMovement(state: AppState, m: Omit<Movement, "id"> | Move
   }
 
   if (m.kind === "despesa" && m.entityId === "pessoal") {
-    if (!m.envelopeId) return "Despesa pessoal exige bolso.";
-    const bal = envelopeOf(state, m.envelopeId);
+    if (!m.envelopeId && !opts.noEnvelope) return "Despesa pessoal exige bolso.";
+    const bal = m.envelopeId ? envelopeOf(state, m.envelopeId) : m.amount;
     if (bal + 0.001 < m.amount) {
       return `Bolso «${m.envelopeId}» insuficiente (${bal.toLocaleString("pt-PT")} Kz). Financia o bolso antes — saldo negativo silencioso bloqueado.`;
     }
@@ -1195,7 +1199,7 @@ export function buildDecisions(state: AppState): Decision[] {
     if (!ob.hasLines) {
       out.push({
         id: "linhas-obrigacoes",
-        question: "O que entra nos 30% de obrigações?",
+        question: `O que entra nos ${state.rules.obrigacoes}% de obrigações?`,
         answer: "Ainda não listaste.",
         detail: `Tecto ${kzAnswer(ob.ceiling)}. No Orçamento, em «O que entra em cada %», adiciona renda, luz, internet, dívidas fixas, etc.`,
         tone: "info",

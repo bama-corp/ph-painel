@@ -35,7 +35,7 @@ export type OwnershipClass = "own" | "custody" | "company";
 /** Versão actual do schema persistido. */
 export const SCHEMA_VERSION = 33;
 
-/** Conta / cartão no cofre bancário (dados sensíveis — só neste dispositivo). */
+/** Conta / cartão no cofre bancário (dados sensíveis — cifrados na nuvem em produção). */
 export type BankVaultItem = {
   id: string;
   /** Ex. Conta 01 */
@@ -46,6 +46,8 @@ export type BankVaultItem = {
   cardNumber?: string;
   expiry?: string;
   securityCode?: string;
+  /** Cartão, mesmo que ainda sem número. */
+  card?: boolean;
 };
 
 export type BankVaultInstitution = {
@@ -103,6 +105,15 @@ export type Party = {
    * Só relevante para ownership=custody — permite mostrar «teu» vs «custódia» por conta.
    */
   heldInAccountId?: string;
+};
+
+/** Dívida, valor a receber ou custódia que chegou a zero. */
+export type SettledParty = {
+  id: string;
+  party: Party;
+  /** Total pago ou recebido até saldar. */
+  paid: number;
+  at: string;
 };
 
 export type Asset = {
@@ -281,6 +292,10 @@ export type AppState = {
   notes: NotebookEntry[];
   /** Parties que o utilizador removeu — a migrate não as ressuscita a partir do seed. */
   removedPartyIds: string[];
+  /** Histórico do que já foi saldado. */
+  settledParties?: SettledParty[];
+  /** Preferências e marcas dos outros módulos (ver cloudPrefs.ts). */
+  prefs?: Record<string, unknown>;
   /**
    * Empresas ocultas na navegação e menus (UI).
    * Dados/ledger ficam; basta tirar o id para voltar a mostrar.
@@ -288,7 +303,7 @@ export type AppState = {
   hiddenCompanyIds: CompanyId[];
   /** Registo de empresas (activas + arquivadas). */
   companies: CompanyRecord[];
-  /** Cofre: N° conta, IBAN, NIP, cartões (local). */
+  /** Cofre: N° conta, IBAN, NIP, cartões. */
   bankVault: BankVaultInstitution[];
 };
 

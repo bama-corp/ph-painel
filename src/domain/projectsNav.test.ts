@@ -16,6 +16,11 @@ function p(partial: Partial<Project> & Pick<Project, "id" | "name" | "entityId">
     phases: [],
     catalogSlug: "",
     updatedAt: "2026-12-01T00:00:00.000Z",
+    version: 2,
+    category: "",
+    priority: null,
+    startsAt: "",
+    plan: {},
     ...partial,
   };
 }

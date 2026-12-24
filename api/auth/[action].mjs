@@ -1,12 +1,11 @@
 import {
   authConfigured,
   authProfile,
-  createSessionToken,
   readSession,
   sessionCookieHeader,
-  verifyCredentials,
 } from "../../server/auth.mjs";
-import { corsHeaders } from "../../server/db.mjs";
+import { corsHeaders, getSql } from "../../server/db.mjs";
+import { attemptLogin, memoryStore, sqlStore } from "../../server/login-limit.mjs";
 
 function getOrigin(req) {
   return req.headers?.origin || req.headers?.Origin;
@@ -53,10 +52,6 @@ export default async function handler(req, res) {
       send(res, 405, { error: "Usa POST." }, origin);
       return;
     }
-    if (!authConfigured()) {
-      send(res, 503, { error: "Auth não configurada no servidor (AUTH_*)." }, origin);
-      return;
-    }
     let body = req.body;
     if (typeof body === "string") {
       try {
@@ -66,22 +61,9 @@ export default async function handler(req, res) {
       }
     }
     if (!body || typeof body !== "object") body = {};
-    const login = String(body.login ?? body.email ?? body.username ?? "").trim();
-    const password = String(body.password ?? "");
-    const result = verifyCredentials(login, password);
-    if (!result.ok) {
-      send(res, 401, { error: result.reason }, origin);
-      return;
-    }
-    const token = createSessionToken(result.user);
-    const profile = authProfile();
-    send(
-      res,
-      200,
-      { ok: true, user: { name: profile.name, email: profile.email } },
-      origin,
-      { "Set-Cookie": sessionCookieHeader(token) },
-    );
+    const store = process.env.DATABASE_URL ? sqlStore(getSql()) : memoryStore;
+    const r = await attemptLogin(req, body, store);
+    send(res, r.status, r.body, origin, r.headers);
     return;
   }
 

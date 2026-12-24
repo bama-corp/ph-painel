@@ -4,6 +4,12 @@
  */
 import { neon } from "@neondatabase/serverless";
 import { authConfigured, readSession } from "./auth.mjs";
+import {
+  normalizePriority,
+  normalizeProjectPhases,
+  normalizeProjectPlan,
+} from "./projectSchema.mjs";
+import { isSealed, openVault, sealVault } from "./vault-crypto.mjs";
 
 export function getSql(databaseUrl = process.env.DATABASE_URL) {
   if (!databaseUrl) {
@@ -63,6 +69,8 @@ export async function ensureTasksSchema(sql) {
     await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS area TEXT NOT NULL DEFAULT ''`;
     await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS project_id TEXT NOT NULL DEFAULT ''`;
     await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS skill_id TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS phase_id TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE ph_tasks ADD COLUMN IF NOT EXISTS repeat_rule TEXT NOT NULL DEFAULT ''`;
     await sql`CREATE INDEX IF NOT EXISTS ph_tasks_entity_idx ON ph_tasks (entity_id)`;
     await sql`CREATE INDEX IF NOT EXISTS ph_tasks_bundle_idx ON ph_tasks (bundle)`;
     await sql`CREATE INDEX IF NOT EXISTS ph_tasks_area_idx ON ph_tasks (area)`;
@@ -105,7 +113,13 @@ export async function ensureTasksSchema(sql) {
     await sql`ALTER TABLE ph_projects ADD COLUMN IF NOT EXISTS skill_id TEXT NOT NULL DEFAULT ''`;
     await sql`ALTER TABLE ph_projects ADD COLUMN IF NOT EXISTS phases JSONB NOT NULL DEFAULT '[]'::jsonb`;
     await sql`ALTER TABLE ph_projects ADD COLUMN IF NOT EXISTS catalog_slug TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE ph_projects ADD COLUMN IF NOT EXISTS starts_at TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE ph_projects ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''`;
+    await sql`ALTER TABLE ph_projects ADD COLUMN IF NOT EXISTS priority SMALLINT`;
+    await sql`ALTER TABLE ph_projects ADD COLUMN IF NOT EXISTS plan JSONB NOT NULL DEFAULT '{}'::jsonb`;
+    await sql`ALTER TABLE ph_projects ADD COLUMN IF NOT EXISTS schema_version SMALLINT NOT NULL DEFAULT 2`;
     await sql`CREATE INDEX IF NOT EXISTS ph_projects_status_idx ON ph_projects (status)`;
+    await sql`CREATE INDEX IF NOT EXISTS ph_projects_entity_idx ON ph_projects (entity_id)`;
 
     await sql`
       CREATE TABLE IF NOT EXISTS ph_experience_skills (
@@ -165,9 +179,11 @@ export async function ensureTasksSchema(sql) {
   return tasksSchemaPromise;
 }
 
-const TASK_ENTITIES = new Set(["pessoal", "cw", "rove", "picasso", "ph"]);
+// Aceita também as empresas criadas no painel: o id delas é um slug do nome.
+export const isEntityId = (v) => /^[a-z0-9][a-z0-9-]{0,59}$/.test(v);
 const TASK_QUADRANTS = new Set(["", "fazer", "agendar", "delegar", "eliminar"]);
 const TASK_DAY_BLOCKS = new Set(["", "manha", "tarde", "noite"]);
+const TASK_REPEATS = new Set(["diaria", "semanal", "mensal"]);
 const TASK_AREAS = new Set([
   "",
   "academico",
@@ -192,7 +208,7 @@ export function validateTaskInput(raw, { requireId = true } = {}) {
   const title = String(raw.title ?? "").trim();
   if (!title) return { ok: false, error: "title obrigatório." };
   const entityId = String(raw.entityId ?? raw.entity_id ?? "").trim();
-  if (!TASK_ENTITIES.has(entityId)) return { ok: false, error: "entityId inválido." };
+  if (!isEntityId(entityId)) return { ok: false, error: "entityId inválido." };
   let status = String(raw.status ?? "inbox");
   if (status === "aberta" || status === "a_fazer") status = "para_fazer";
   if (status === "em_curso") status = "executar";
@@ -213,8 +229,10 @@ export function validateTaskInput(raw, { requireId = true } = {}) {
   const area = String(raw.area ?? "").trim();
   if (!TASK_AREAS.has(area)) return { ok: false, error: "area inválida." };
   const projectId = String(raw.projectId ?? raw.project_id ?? "").trim().slice(0, 80);
+  const phaseId = String(raw.phaseId ?? raw.phase_id ?? "").trim().slice(0, 80);
   const skillId = String(raw.skillId ?? raw.skill_id ?? "").trim().slice(0, 80);
   const subtasks = normalizeSubtasksInput(raw.subtasks);
+  const repeat = TASK_REPEATS.has(raw.repeat) ? raw.repeat : "";
   return {
     ok: true,
     task: {
@@ -233,8 +251,10 @@ export function validateTaskInput(raw, { requireId = true } = {}) {
       bundle,
       area,
       projectId,
+      phaseId,
       skillId,
       subtasks,
+      repeat,
     },
   };
 }
@@ -256,11 +276,16 @@ function normalizeSubtasksInput(raw) {
 export async function listTasks(sql) {
   const rows = await sql`
     SELECT id, entity_id, title, note, status, quadrant, focus_today, at, due,
-           timebox_min, day_block, routine_id, bundle, area, project_id, skill_id, subtasks, updated_at
+           timebox_min, day_block, routine_id, bundle, area, project_id, phase_id, skill_id, subtasks, repeat_rule, updated_at
     FROM ph_tasks
     ORDER BY at DESC, id DESC
   `;
   return rows.map(rowToTask);
+}
+
+/** Só o que o lembrete precisa. */
+export async function listEvents(sql) {
+  return sql`SELECT id, title, note, status, due FROM ph_tasks WHERE bundle = 'eventos'`;
 }
 
 function rowToTask(row) {
@@ -280,8 +305,10 @@ function rowToTask(row) {
     bundle: row.bundle ?? "",
     area: row.area ?? "",
     projectId: row.project_id ?? "",
+    phaseId: row.phase_id ?? "",
     skillId: row.skill_id ?? "",
     subtasks: normalizeSubtasksInput(row.subtasks),
+    repeat: row.repeat_rule ?? "",
     updatedAt:
       row.updated_at instanceof Date
         ? row.updated_at.toISOString()
@@ -297,7 +324,7 @@ export async function upsertTask(sql, raw) {
   const rows = await sql`
     INSERT INTO ph_tasks (
       id, entity_id, title, note, status, quadrant, focus_today, at, due,
-      timebox_min, day_block, routine_id, bundle, area, project_id, skill_id, subtasks, updated_at
+      timebox_min, day_block, routine_id, bundle, area, project_id, phase_id, skill_id, subtasks, repeat_rule, updated_at
     ) VALUES (
       ${t.id},
       ${t.entityId},
@@ -314,8 +341,10 @@ export async function upsertTask(sql, raw) {
       ${t.bundle || ""},
       ${t.area || ""},
       ${t.projectId || ""},
+      ${t.phaseId || ""},
       ${t.skillId || ""},
       ${subtasksJson}::jsonb,
+      ${t.repeat || ""},
       now()
     )
     ON CONFLICT (id) DO UPDATE SET
@@ -333,11 +362,13 @@ export async function upsertTask(sql, raw) {
       bundle = EXCLUDED.bundle,
       area = EXCLUDED.area,
       project_id = EXCLUDED.project_id,
+      phase_id = EXCLUDED.phase_id,
       skill_id = EXCLUDED.skill_id,
       subtasks = EXCLUDED.subtasks,
+      repeat_rule = EXCLUDED.repeat_rule,
       updated_at = now()
     RETURNING id, entity_id, title, note, status, quadrant, focus_today, at, due,
-              timebox_min, day_block, routine_id, bundle, area, project_id, skill_id, subtasks, updated_at
+              timebox_min, day_block, routine_id, bundle, area, project_id, phase_id, skill_id, subtasks, repeat_rule, updated_at
   `;
   return rowToTask(rows[0]);
 }
@@ -369,7 +400,9 @@ export async function replaceAllTasks(sql, tasks) {
   return upsertTasksBatch(sql, tasks);
 }
 
-export async function getSnapshot(sql, id = "default") {
+const isoOf = (v) => (v instanceof Date ? v.toISOString() : String(v ?? ""));
+
+async function readSnapshotRow(sql, id) {
   const rows = await sql`
     SELECT id, schema_version, payload, updated_at
     FROM ph_snapshots
@@ -379,17 +412,89 @@ export async function getSnapshot(sql, id = "default") {
   return rows[0] ?? null;
 }
 
-export async function putSnapshot(sql, payload, schemaVersion, id = "default") {
-  const rows = await sql`
-    INSERT INTO ph_snapshots (id, schema_version, payload, updated_at)
-    VALUES (${id}, ${schemaVersion}, ${JSON.stringify(payload)}::jsonb, now())
-    ON CONFLICT (id) DO UPDATE SET
-      schema_version = EXCLUDED.schema_version,
-      payload = EXCLUDED.payload,
-      updated_at = now()
-    RETURNING id, schema_version, updated_at
-  `;
-  return rows[0];
+/** O cofre sai em claro; se esta chave não o abrir, sai vazio (e nunca é regravado por cima). */
+export async function getSnapshot(sql, id = "default") {
+  const row = await readSnapshotRow(sql, id);
+  if (!row) return null;
+  return {
+    ...row,
+    updated_at: isoOf(row.updated_at),
+    payload: { ...row.payload, bankVault: openVault(row.payload?.bankVault) ?? [] },
+  };
+}
+
+/**
+ * Grava o snapshot. Com `base` (updated_at de que o cliente partiu; `null` = nenhum) só grava
+ * se ninguém tiver gravado entretanto; senão devolve `null`.
+ */
+export async function putSnapshot(sql, payload, schemaVersion, id = "default", base = undefined) {
+  const current = (await readSnapshotRow(sql, id))?.payload?.bankVault;
+  const locked = isSealed(current) && openVault(current) === null;
+  const json = JSON.stringify({
+    ...payload,
+    bankVault: locked ? current : sealVault(payload.bankVault),
+  });
+  let rows;
+  if (base === undefined) {
+    rows = await sql`
+      INSERT INTO ph_snapshots (id, schema_version, payload, updated_at)
+      VALUES (${id}, ${schemaVersion}, ${json}::jsonb, now())
+      ON CONFLICT (id) DO UPDATE SET
+        schema_version = EXCLUDED.schema_version,
+        payload = EXCLUDED.payload,
+        updated_at = now()
+      RETURNING id, schema_version, updated_at
+    `;
+  } else if (base === null) {
+    rows = await sql`
+      INSERT INTO ph_snapshots (id, schema_version, payload, updated_at)
+      VALUES (${id}, ${schemaVersion}, ${json}::jsonb, now())
+      ON CONFLICT (id) DO NOTHING
+      RETURNING id, schema_version, updated_at
+    `;
+  } else {
+    // O JS só guarda milissegundos; o Postgres tem microssegundos.
+    rows = await sql`
+      UPDATE ph_snapshots
+      SET schema_version = ${schemaVersion}, payload = ${json}::jsonb, updated_at = now()
+      WHERE id = ${id} AND date_trunc('milliseconds', updated_at) = ${base}::timestamptz
+      RETURNING id, schema_version, updated_at
+    `;
+  }
+  return rows[0] ? { ...rows[0], updated_at: isoOf(rows[0].updated_at) } : null;
+}
+
+/** PUT /api/state, partilhado pela API local e pela Vercel. */
+export async function saveClientState(sql, body, mergeLegacy) {
+  let state = body?.state ?? body;
+  if (!state?.accounts || !state?.rules) {
+    return { status: 400, body: { error: "Payload inválido: falta accounts/rules." } };
+  }
+  const versioned = body?.state && "baseUpdatedAt" in body;
+  let base;
+  if (versioned) {
+    const raw = body.baseUpdatedAt;
+    // Data ilegível conta como versão desconhecida: nunca coincide, logo junta.
+    base = raw === null ? null : Number.isNaN(Date.parse(raw)) ? "1970-01-01T00:00:00.000Z" : raw;
+  } else {
+    // Cliente antigo: não sabe de que versão partiu.
+    const existing = await getSnapshot(sql);
+    if (existing?.payload) state = mergeLegacy(state, existing.payload);
+  }
+  const schemaVersion = Number(state.schemaVersion ?? body?.schemaVersion ?? 4);
+  const saved = await putSnapshot(sql, state, schemaVersion, "default", base);
+  if (!saved) {
+    const row = await getSnapshot(sql);
+    if (!row) return { status: 500, body: { error: "O snapshot desapareceu da BD." } };
+    return {
+      status: 409,
+      body: { error: "Outro aparelho gravou entretanto.", state: row.payload, updatedAt: row.updated_at },
+    };
+  }
+  return {
+    status: 200,
+    body: { ok: true, id: saved.id, schemaVersion: saved.schema_version, updatedAt: saved.updated_at },
+  };
 }
 
 export function corsHeaders(origin) {
@@ -456,7 +561,7 @@ export function validateRoutineInput(raw, { requireId = true } = {}) {
   const title = String(raw.title ?? "").trim();
   if (!title) return { ok: false, error: "title obrigatório." };
   const entityId = String(raw.entityId ?? raw.entity_id ?? "").trim();
-  if (!TASK_ENTITIES.has(entityId)) return { ok: false, error: "entityId inválido." };
+  if (!isEntityId(entityId)) return { ok: false, error: "entityId inválido." };
   let weekday = Number(raw.weekday);
   if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
     return { ok: false, error: "weekday inválido (0–6)." };
@@ -605,26 +710,6 @@ function normalizeProjectDue(raw) {
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
 }
 
-function normalizeProjectPhases(raw) {
-  if (!Array.isArray(raw)) return [];
-  const out = [];
-  for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
-    const title = String(item.title ?? "").trim();
-    if (!title) continue;
-    const id = String(item.id ?? "").trim() || `ph-${out.length}`;
-    const dueRaw = String(item.due ?? "").trim();
-    out.push({
-      id,
-      title,
-      due: /^\d{4}-\d{2}-\d{2}$/.test(dueRaw) ? dueRaw : "",
-      done: Boolean(item.done),
-    });
-    if (out.length >= 40) break;
-  }
-  return out;
-}
-
 /** @returns {{ ok: true, project: object } | { ok: false, error: string }} */
 export function validateProjectInput(raw, { requireId = true } = {}) {
   if (!raw || typeof raw !== "object") return { ok: false, error: "Projecto inválido." };
@@ -635,7 +720,7 @@ export function validateProjectInput(raw, { requireId = true } = {}) {
   const status = String(raw.status ?? "activo");
   if (!PROJECT_STATUSES.has(status)) return { ok: false, error: "status inválido." };
   const entityId = String(raw.entityId ?? raw.entity_id ?? "pessoal").trim();
-  if (!TASK_ENTITIES.has(entityId)) return { ok: false, error: "entityId inválido." };
+  if (!isEntityId(entityId)) return { ok: false, error: "entityId inválido." };
   return {
     ok: true,
     project: {
@@ -648,6 +733,11 @@ export function validateProjectInput(raw, { requireId = true } = {}) {
       skillId: String(raw.skillId ?? raw.skill_id ?? "").trim(),
       phases: normalizeProjectPhases(raw.phases),
       catalogSlug: String(raw.catalogSlug ?? raw.catalog_slug ?? "").trim(),
+      startsAt: normalizeProjectDue(raw.startsAt ?? raw.starts_at),
+      category: String(raw.category ?? "").trim().slice(0, 60),
+      priority: normalizePriority(raw.priority),
+      plan: normalizeProjectPlan(raw.plan),
+      version: 2,
     },
   };
 }
@@ -661,8 +751,13 @@ function rowToProject(row) {
     due: row.due ?? "",
     entityId: row.entity_id,
     skillId: row.skill_id ?? "",
-    phases: Array.isArray(row.phases) ? row.phases : [],
+    phases: normalizeProjectPhases(row.phases),
     catalogSlug: row.catalog_slug ?? "",
+    startsAt: row.starts_at ?? "",
+    category: row.category ?? "",
+    priority: row.priority == null ? null : normalizePriority(row.priority),
+    plan: normalizeProjectPlan(row.plan),
+    version: row.schema_version === 2 ? 2 : 2,
     updatedAt:
       row.updated_at instanceof Date
         ? row.updated_at.toISOString()
@@ -672,7 +767,8 @@ function rowToProject(row) {
 
 export async function listProjects(sql) {
   const rows = await sql`
-    SELECT id, name, note, status, due, entity_id, skill_id, phases, catalog_slug, updated_at
+    SELECT id, name, note, status, due, entity_id, skill_id, phases, catalog_slug,
+           starts_at, category, priority, plan, schema_version, updated_at
     FROM ph_projects
     ORDER BY name ASC, id ASC
   `;
@@ -684,9 +780,11 @@ export async function upsertProject(sql, raw) {
   if (!v.ok) throw new Error(v.error);
   const p = v.project;
   const phasesJson = JSON.stringify(p.phases);
+  const planJson = JSON.stringify(p.plan ?? {});
   const rows = await sql`
     INSERT INTO ph_projects (
-      id, name, note, status, due, entity_id, skill_id, phases, catalog_slug, updated_at
+      id, name, note, status, due, entity_id, skill_id, phases, catalog_slug,
+      starts_at, category, priority, plan, schema_version, updated_at
     )
     VALUES (
       ${p.id},
@@ -698,6 +796,11 @@ export async function upsertProject(sql, raw) {
       ${p.skillId},
       ${phasesJson}::jsonb,
       ${p.catalogSlug},
+      ${p.startsAt ?? ""},
+      ${p.category ?? ""},
+      ${p.priority},
+      ${planJson}::jsonb,
+      2,
       now()
     )
     ON CONFLICT (id) DO UPDATE SET
@@ -709,8 +812,14 @@ export async function upsertProject(sql, raw) {
       skill_id = EXCLUDED.skill_id,
       phases = EXCLUDED.phases,
       catalog_slug = EXCLUDED.catalog_slug,
+      starts_at = EXCLUDED.starts_at,
+      category = EXCLUDED.category,
+      priority = EXCLUDED.priority,
+      plan = EXCLUDED.plan,
+      schema_version = EXCLUDED.schema_version,
       updated_at = now()
-    RETURNING id, name, note, status, due, entity_id, skill_id, phases, catalog_slug, updated_at
+    RETURNING id, name, note, status, due, entity_id, skill_id, phases, catalog_slug,
+              starts_at, category, priority, plan, schema_version, updated_at
   `;
   return rowToProject(rows[0]);
 }

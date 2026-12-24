@@ -8,8 +8,10 @@ import {
   projectsPathFor,
 } from "../domain/projects";
 import { useProjects } from "../domain/projectsStore";
+import { longDatePt, projectsBrief } from "../domain/briefing";
 import { useStore } from "../domain/store";
-import { Mark } from "./Page";
+import { useTasks } from "../domain/tasksStore";
+import { Briefing, useNow } from "./Briefing";
 
 export function ProjectosShell({ children }: { children?: ReactNode }) {
   const { projects, syncStatus, syncError, pushNow } = useProjects();
@@ -18,9 +20,8 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
   const navigate = useNavigate();
   const navRef = useRef<HTMLElement>(null);
   const projectNav = projectNavFor(state);
-  const visibleCompanyLabels = projectNav
-    .filter((l) => l.entityId !== "all" && l.entityId !== "pessoal")
-    .map((l) => l.label);
+  const { tasks } = useTasks();
+  const now = useNow();
 
   /** No detalhe, destacar o âmbito do projecto no menu. */
   const detailNavPath = useMemo(() => {
@@ -53,9 +54,16 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
     }
   }, [pathname, state, navigate]);
 
+  /** No detalhe, a próxima acção do projecto já está no topo da página. */
+  const brief = useMemo(() => {
+    const seg = pathname.replace(/^\/projectos\/?/, "").split("/")[0];
+    if (seg && !isProjectsNavSegment(seg, state)) return null;
+    return projectsBrief(projects, tasks, entityFromProjectsPath(seg || undefined, state) ?? "all");
+  }, [pathname, projects, tasks, state]);
+
   const syncLabel =
     syncStatus === "synced"
-      ? "Neon · sync"
+      ? "Guardado"
       : syncStatus === "saving"
         ? "A gravar…"
         : syncStatus === "loading"
@@ -64,7 +72,7 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
             ? "Só local"
             : syncStatus === "offline"
               ? "Offline"
-              : "Erro sync";
+              : "Erro a guardar";
 
   const syncHot =
     syncStatus === "error" || syncStatus === "local" || syncStatus === "offline";
@@ -97,11 +105,19 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
               />
             </NavLink>
             <span className="eyebrow mb-1.5">Projectos</span>
+            <button
+              type="button"
+              title={syncError || "Gravar agora"}
+              onClick={() => void pushNow()}
+              className={`mb-1 ml-auto text-sm ${syncHot ? "text-rust" : "text-ink/75 hover:text-ink"}`}
+            >
+              {syncLabel}
+            </button>
           </div>
 
           <div className="flex items-center justify-between gap-3 sm:hidden">
             <div className="min-w-0">
-              <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">Projectos</p>
+              <p className="text-[0.8rem] text-ink/65">Projectos</p>
               <h1 className="truncate font-display text-[1.45rem] font-semibold tracking-tight text-ink">
                 {mobileTitle}
               </h1>
@@ -110,8 +126,8 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
               type="button"
               title={syncError || "Forçar sync"}
               onClick={() => void pushNow()}
-              className={`min-h-10 shrink-0 text-[0.7rem] tracking-wide ${
-                syncHot ? "text-rust" : "text-ink/40"
+              className={`min-h-10 shrink-0 text-[0.82rem] tracking-wide ${
+                syncHot ? "text-rust" : "text-ink/65"
               }`}
             >
               {syncLabel}
@@ -142,7 +158,7 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
                 >
                   {l.label}
                   {n > 0 ? (
-                    <span className="ml-1 num text-[0.65rem] opacity-60">{n}</span>
+                    <span className="ml-1 num text-[0.8rem] opacity-60">{n}</span>
                   ) : null}
                 </NavLink>
               );
@@ -150,30 +166,6 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
           </nav>
         </div>
 
-        <div className="mx-auto mt-4 hidden max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 sm:mt-6 sm:flex">
-          <span className="hidden sm:inline-block">
-            <Mark tone="ink" />
-          </span>
-          <span className="sep-line hidden min-w-[3rem] flex-1 sm:block" />
-          <p className="app-shell-lede text-[0.75rem] leading-snug text-ink/45 sm:text-[0.78rem]">
-            Contentores de trabalho por âmbito — Minhas
-            {visibleCompanyLabels.length ? ` + ${visibleCompanyLabels.join(", ")}` : ""}.
-            Ligados às Tarefas.
-          </p>
-          <button
-            type="button"
-            title={syncError || "Forçar gravação dos projectos na BD"}
-            onClick={() => void pushNow()}
-            className={`text-[0.72rem] tracking-wide ${
-              syncHot ? "text-rust" : "text-ink/40 hover:text-ink"
-            }`}
-          >
-            {syncLabel}
-          </button>
-          <span className="hidden sm:inline-block">
-            <Mark tone="soft" />
-          </span>
-        </div>
         {syncError ? (
           <p className="mx-auto mt-2 max-w-7xl text-sm text-rust" role="status">
             Sync: {syncError}
@@ -193,8 +185,11 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
         ) : null}
       </header>
 
-      <main className="app-shell-main px-4 pb-32 pt-4 sm:px-12 sm:pb-24 sm:pt-10 lg:px-16">
-        <div className="mx-auto max-w-7xl">{children ?? <Outlet />}</div>
+      <main className="app-shell-main px-4 pb-32 pt-4 sm:px-12 sm:pb-24 sm:pt-8 lg:px-16">
+        <div className="mx-auto max-w-7xl">
+          {brief ? <Briefing brief={brief} kicker={longDatePt(now)} /> : null}
+          {children ?? <Outlet />}
+        </div>
       </main>
     </div>
   );

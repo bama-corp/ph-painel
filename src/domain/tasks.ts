@@ -42,6 +42,14 @@ export type TaskSubtask = {
   done: boolean;
 };
 
+export type TaskRepeat = "" | "diaria" | "semanal" | "mensal";
+
+export const TASK_REPEAT_LABEL: Record<Exclude<TaskRepeat, "">, string> = {
+  diaria: "Todos os dias",
+  semanal: "Todas as semanas",
+  mensal: "Todos os meses",
+};
+
 export type Task = {
   id: string;
   entityId: EntityId;
@@ -65,10 +73,14 @@ export type Task = {
   area: TaskArea;
   /** Id em Projectos. Vazio = sem projecto. */
   projectId: string;
+  /** Fase do projecto (`phases[].id`). Vazio = sem fase. */
+  phaseId: string;
   /** Id em Experiência (skill). Vazio = sem ligação. */
   skillId: string;
   /** Checklist 1 nível */
   subtasks: TaskSubtask[];
+  /** Ao concluir, nasce a seguinte. Vazio = não se repete. */
+  repeat: TaskRepeat;
   /** ISO — merge local↔remoto */
   updatedAt: string;
 };
@@ -406,8 +418,10 @@ export function createTask(
     bundle?: string;
     area?: TaskArea;
     projectId?: string;
+    phaseId?: string;
     skillId?: string;
     subtasks?: TaskSubtask[];
+    repeat?: TaskRepeat;
   },
   at = new Date().toISOString().slice(0, 10),
 ): Task {
@@ -427,8 +441,49 @@ export function createTask(
     bundle: (draft.bundle ?? "").trim(),
     area: normalizeArea(draft.area),
     projectId: (draft.projectId ?? "").trim(),
+    phaseId: (draft.phaseId ?? "").trim(),
     skillId: (draft.skillId ?? "").trim(),
     subtasks: normalizeSubtasks(draft.subtasks ?? []),
+    repeat: normalizeRepeat(draft.repeat),
+    updatedAt: nowIso(),
+  };
+}
+
+function normalizeRepeat(raw: unknown): TaskRepeat {
+  return raw === "diaria" || raw === "semanal" || raw === "mensal" ? raw : "";
+}
+
+function ymdPlus(ymd: string, repeat: Exclude<TaskRepeat, "">, n: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  let next: Date;
+  if (repeat === "mensal") {
+    // Dia 31 num mês curto fica no último dia desse mês.
+    const last = new Date(Date.UTC(y!, m! - 1 + n + 1, 0)).getUTCDate();
+    next = new Date(Date.UTC(y!, m! - 1 + n, Math.min(d!, last)));
+  } else {
+    next = new Date(Date.UTC(y!, m! - 1, d! + n * (repeat === "semanal" ? 7 : 1)));
+  }
+  return next.toISOString().slice(0, 10);
+}
+
+/**
+ * A tarefa seguinte de uma que se repete: primeiro prazo depois de hoje, sem acumular as que
+ * ficaram para trás. O id vem da data, por isso concluir duas vezes não a duplica.
+ */
+export function nextOccurrence(task: Task, today: string): Task | null {
+  if (!task.repeat) return null;
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(task.due) ? task.due : today;
+  let n = 1;
+  let due = ymdPlus(from, task.repeat, n);
+  while (due <= today) due = ymdPlus(from, task.repeat, ++n);
+  return {
+    ...task,
+    id: `${task.id.split("~")[0]}~${due}`,
+    status: "para_fazer",
+    focusToday: false,
+    at: today,
+    due,
+    subtasks: task.subtasks.map((s) => ({ ...s, done: false })),
     updatedAt: nowIso(),
   };
 }
@@ -465,6 +520,12 @@ export function coerceTask(x: unknown): Task | null {
         : typeof t.project_id === "string"
           ? t.project_id.trim()
           : "",
+    phaseId:
+      typeof t.phaseId === "string"
+        ? t.phaseId.trim()
+        : typeof t.phase_id === "string"
+          ? t.phase_id.trim()
+          : "",
     skillId:
       typeof t.skillId === "string"
         ? t.skillId.trim()
@@ -472,6 +533,7 @@ export function coerceTask(x: unknown): Task | null {
           ? t.skill_id.trim()
           : "",
     subtasks: normalizeSubtasks(t.subtasks),
+    repeat: normalizeRepeat(t.repeat),
     updatedAt,
   };
 }
@@ -644,8 +706,13 @@ export function isMockTaskId(id: string) {
   return id.startsWith("mock-");
 }
 
-export function isPessoalWorkTask(task: Pick<Task, "entityId" | "bundle">) {
-  return task.entityId === "pessoal" && !isEventTask(task);
+/** Quando pediste a limpeza. O que mudou depois disso nunca é apagado, em nenhum aparelho. */
+const PESSOAL_PURGE_BEFORE = "2026-12-22T22:00:00.000Z";
+
+export function isPessoalWorkTask(task: Pick<Task, "entityId" | "bundle" | "updatedAt">) {
+  return (
+    task.entityId === "pessoal" && !isEventTask(task) && task.updatedAt < PESSOAL_PURGE_BEFORE
+  );
 }
 
 const MOCK_VER_KEY = "ph-tarefas-mock-ver";

@@ -25,6 +25,7 @@ import {
   type SkillLevel,
 } from "./experiencia";
 import { setExperienceTaskDoneListener } from "./experienciaBridge";
+import { dropDeletedElsewhere, settleSent } from "./syncLists";
 import {
   loadPortfolioRoadmap,
   loadSkillRoadmaps,
@@ -72,6 +73,7 @@ type ExperienciaApi = {
 
 const Ctx = createContext<ExperienciaApi | null>(null);
 
+/* Marcas do que falta enviar; a cópia de segurança e o aviso também as lêem. */
 const DIRTY_KEY = "ph-experiencia-dirty-v1";
 const PENDING_DELETE_KEY = "ph-experiencia-pending-delete-v1";
 const MAX_RETRIES = 4;
@@ -108,6 +110,7 @@ export function ExperienciaProvider({ children }: { children: ReactNode }) {
   stateRef.current = state;
 
   const persistLocal = useCallback((next: ExperienceState) => {
+    stateRef.current = next;
     setState(next);
     saveExperience(next);
   }, []);
@@ -167,11 +170,9 @@ export function ExperienciaProvider({ children }: { children: ReactNode }) {
         scheduleRetry();
         return;
       }
-      dirtyRef.current.delete(toPush[0].id);
-      persistLocal({
-        ...stateRef.current,
-        skills: stateRef.current.skills.map((x) => (x.id === r.skill.id ? r.skill : x)),
-      });
+      const settled = settleSent(stateRef.current.skills, toPush, [r.skill]);
+      for (const id of settled.done) dirtyRef.current.delete(id);
+      persistLocal({ ...stateRef.current, skills: settled.list });
     } else if (toPush.length > 1) {
       const r = await pushRemoteExperienceSkills(toPush);
       if (!r.ok) {
@@ -180,12 +181,13 @@ export function ExperienciaProvider({ children }: { children: ReactNode }) {
         scheduleRetry();
         return;
       }
-      for (const x of toPush) dirtyRef.current.delete(x.id);
-      persistLocal({
-        ...stateRef.current,
-        skills: mergeExperienceSkills(stateRef.current.skills, r.skills),
-      });
+      const settled = settleSent(stateRef.current.skills, toPush, r.skills);
+      for (const id of settled.done) dirtyRef.current.delete(id);
+      persistLocal({ ...stateRef.current, skills: settled.list });
     }
+    // Marcas do que já não existe não têm nada para enviar.
+    const here = new Set(stateRef.current.skills.map((r) => r.id));
+    for (const id of [...dirtyRef.current]) if (!here.has(id)) dirtyRef.current.delete(id);
     saveIdSet(DIRTY_KEY, dirtyRef.current);
     retryAttempt.current = 0;
     setSyncStatus("synced");
@@ -224,7 +226,10 @@ export function ExperienciaProvider({ children }: { children: ReactNode }) {
         return;
       }
       const local = loadExperience();
-      const merged = mergeExperienceSkills(local.skills, remote.skills).filter(
+      const merged = mergeExperienceSkills(
+        dropDeletedElsewhere(local.skills, remote.skills, dirtyRef.current),
+        remote.skills,
+      ).filter(
         (s) => !pendingDeleteRef.current.has(s.id),
       );
       persistLocal({ version: 1, skills: merged });
@@ -294,63 +299,63 @@ export function ExperienciaProvider({ children }: { children: ReactNode }) {
 
   const add: ExperienciaApi["add"] = useCallback(
     (draft) => {
-      const r = addExperienceSkill(state, draft);
+      const r = addExperienceSkill(stateRef.current, draft);
       if (!r.ok) return r;
       persist(r.state, [r.id]);
       return { ok: true, id: r.id };
     },
-    [persist, state],
+    [persist],
   );
 
   const update: ExperienciaApi["update"] = useCallback(
     (id, patch) => {
-      const r = updateExperienceSkill(state, id, patch);
+      const r = updateExperienceSkill(stateRef.current, id, patch);
       if (!r.ok) return r;
       persist(r.state, [id]);
       return { ok: true };
     },
-    [persist, state],
+    [persist],
   );
 
   const archive: ExperienciaApi["archive"] = useCallback(
     (id) => {
-      const r = archiveExperienceSkill(state, id);
+      const r = archiveExperienceSkill(stateRef.current, id);
       if (!r.ok) return r;
       persist(r.state, [id]);
       return { ok: true };
     },
-    [persist, state],
+    [persist],
   );
 
   const restore: ExperienciaApi["restore"] = useCallback(
     (id) => {
-      const r = restoreExperienceSkill(state, id);
+      const r = restoreExperienceSkill(stateRef.current, id);
       if (!r.ok) return r;
       persist(r.state, [id]);
       return { ok: true };
     },
-    [persist, state],
+    [persist],
   );
 
   const remove: ExperienciaApi["remove"] = useCallback(
     (id) => {
-      const r = removeExperienceSkill(state, id);
+      const r = removeExperienceSkill(stateRef.current, id);
       if (!r.ok) return;
       persistLocal(r.state);
       markPendingDelete(id);
       scheduleFlush();
     },
-    [markPendingDelete, persistLocal, scheduleFlush, state],
+    [markPendingDelete, persistLocal, scheduleFlush],
   );
 
   const log: ExperienciaApi["log"] = useCallback(
     (skillId, draft) => {
-      const r = logPractice(state, skillId, draft);
+      const r = logPractice(stateRef.current, skillId, draft);
       if (!r.ok) return r;
       persist(r.state, [skillId]);
       return { ok: true };
     },
-    [persist, state],
+    [persist],
   );
 
   const value = useMemo(

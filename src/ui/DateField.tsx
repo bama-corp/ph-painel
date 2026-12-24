@@ -153,7 +153,7 @@ export function DateField({
         onClick={() => !disabled && setOpen((o) => !o)}
         onKeyDown={onKeyDown}
       >
-        <span className={`select-value ${parsed ? "" : "text-ink/35"}`}>{label}</span>
+        <span className={`select-value ${parsed ? "" : "text-ink/65"}`}>{label}</span>
         <span className="select-chevron" aria-hidden />
       </button>
 
@@ -172,7 +172,7 @@ export function DateField({
             >
               ‹
             </button>
-            <p className="text-[0.78rem] font-medium tracking-wide text-ink">
+            <p className="text-[0.86rem] font-medium tracking-wide text-ink">
               {MONTHS_PT[viewM - 1]} {viewY}
             </p>
             <button
@@ -189,7 +189,7 @@ export function DateField({
             {WEEKDAYS.map((w) => (
               <span
                 key={w}
-                className="py-1 text-center text-[0.62rem] uppercase tracking-[0.12em] text-ink/35"
+                className="py-1 text-center text-[0.74rem] text-ink/65"
               >
                 {w}
               </span>
@@ -221,7 +221,7 @@ export function DateField({
             {clearable ? (
               <button
                 type="button"
-                className="text-[0.72rem] tracking-wide text-ink/45 hover:text-ink"
+                className="text-[0.82rem] tracking-wide text-ink/70 hover:text-ink"
                 onClick={() => {
                   onChange("");
                   setOpen(false);
@@ -234,7 +234,7 @@ export function DateField({
             )}
             <button
               type="button"
-              className="text-[0.72rem] font-medium tracking-wide text-pine hover:text-ink"
+              className="text-[0.82rem] font-medium tracking-wide text-pine hover:text-ink"
               onClick={() => pick(today)}
             >
               Hoje

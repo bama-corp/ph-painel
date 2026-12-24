@@ -137,6 +137,9 @@ function matchTasks(tasks: Task[], query: string, entity?: EntityId): Task[] {
   const pool = entity ? tasks.filter((t) => t.entityId === entity) : tasks;
   const open = openTasks(pool);
   const hits = open.filter((t) => fold(t.title).includes(q));
+  // O título exacto ganha aos que só o contêm.
+  const exact = hits.filter((t) => fold(t.title) === q);
+  if (exact.length === 1) return exact;
   if (hits.length) return hits;
   // tokens: all words must appear
   const words = q.split(/\s+/).filter((w) => w.length >= 3);
@@ -228,6 +231,29 @@ function extractAfterCue(text: string, cues: RegExp): string {
   return text.slice(m.index + m[0].length).trim();
 }
 
+const MAX_OPTIONS = 6;
+
+/** Várias tarefas batem: pergunta qual, com o que as distingue. */
+function askWhich(
+  q: string,
+  hits: Task[],
+  build: (t: Task) => TasksAssistProposal,
+): TasksChatTurn {
+  const more = hits.length - MAX_OPTIONS;
+  return {
+    type: "clarify",
+    text: `Há ${hits.length} tarefas com «${q}». Qual é?${
+      more > 0 ? ` Mostro ${MAX_OPTIONS}; se não estiver aqui, diz mais do título.` : ""
+    }`,
+    options: hits.slice(0, MAX_OPTIONS).map((t) => ({
+      label: [t.title, entityLabel(t.entityId), t.due ? `prazo ${t.due}` : ""]
+        .filter(Boolean)
+        .join(" · "),
+      proposal: build(t),
+    })),
+  };
+}
+
 /**
  * Resolve tarefa por query; se várias, devolve clarify.
  */
@@ -253,26 +279,12 @@ function resolveTaskTurn(
     if (scoped.length === 1) {
       return { type: "fresh", proposal: build(scoped[0]!) };
     }
-    return {
-      type: "clarify",
-      text: `Qual destas? («${q}»)`,
-      options: scoped.slice(0, 4).map((t) => ({
-        label: `${t.title} · ${entityLabel(t.entityId)}`,
-        proposal: build(t),
-      })),
-    };
+    return askWhich(q, scoped, build);
   }
   if (hits.length === 1) {
     return { type: "fresh", proposal: build(hits[0]!) };
   }
-  return {
-    type: "clarify",
-    text: `Qual destas? («${q}»)`,
-    options: hits.slice(0, 4).map((t) => ({
-      label: `${t.title} · ${entityLabel(t.entityId)}`,
-      proposal: build(t),
-    })),
-  };
+  return askWhich(q, hits, build);
 }
 
 export function tasksAssistActionLabel(a: TasksAssistAction): string {

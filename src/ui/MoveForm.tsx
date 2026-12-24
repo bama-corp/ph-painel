@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { CW_CATS, KIND_LABEL, liquidityOf } from "../domain/engine";
 import { entitySelectOptions, entityShort } from "../domain/labels";
 import { kz, parseKzInput, todayIso } from "../domain/money";
+import { useProjects } from "../domain/projectsStore";
 import { useStore } from "../domain/store";
 import type { CostNature, CwCategory, EntityId, MovementKind } from "../domain/types";
 import { DateField } from "./DateField";
@@ -52,6 +53,8 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
   const [method, setMethod] = useState("numerario");
   const [responsible, setResponsible] = useState("");
   const [note, setNote] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const { projects } = useProjects();
   const [err, setErr] = useState("");
   const [amountMode, setAmountMode] = useState<"valor" | "ficou">("valor");
   const [ficouRaw, setFicouRaw] = useState("");
@@ -179,6 +182,16 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
         }))),
   ];
 
+  const projectOptions = [
+    { value: "", label: "Nenhum" },
+    ...projects
+      .filter((p) => p.status !== "fechado" && p.entityId === entityId)
+      .map((p) => ({ value: p.id, label: p.name })),
+  ];
+  const canLink = (kind === "receita" || kind === "despesa") && projectOptions.length > 1;
+  const linkedProject =
+    canLink && projectOptions.some((o) => o.value === projectId) ? projectId : "";
+
   const cwCategoryOptions = CW_CATS.map((c) => ({ value: c.id, label: c.label }));
   const envelopeOptions = state.envelopes.map((env) => ({ value: env.id, label: env.name }));
 
@@ -215,6 +228,7 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
         method,
         responsible,
         note,
+        projectId: linkedProject || undefined,
       });
     } else if (kind === "despesa") {
       if (!fromId) return setErr("Escolhe a conta de saída.");
@@ -232,6 +246,7 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
         note,
         envelopeId: entityId === "pessoal" ? envelopeId : undefined,
         category: entityId === "cw" ? category : undefined,
+        projectId: linkedProject || undefined,
       });
     } else if (
       kind === "interempresa" ||
@@ -298,12 +313,13 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
     setFicouRaw("");
     setAmountMode("valor");
     setNote("");
+    setProjectId("");
     setOpen(false);
   }
 
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="btn-ghost">
+      <button type="button" onClick={() => setOpen(true)} className="btn-solid">
         Novo movimento
       </button>
     );
@@ -312,7 +328,7 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
   return (
     <form onSubmit={submit} className="panel max-w-xl">
       <p className="font-display text-xl tracking-tight">Registo</p>
-      <p className="mt-1.5 text-sm leading-relaxed text-ink/55">
+      <p className="mt-1.5 text-sm leading-relaxed text-ink/75">
         Camada 1 — o que aconteceu. Sem isto as outras camadas mentem.
       </p>
       <div className="mt-5 grid grid-cols-1 gap-x-4 gap-y-4 text-sm sm:grid-cols-2">
@@ -499,6 +515,12 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
             <Select value={envelopeId} onChange={setEnvelopeId} options={envelopeOptions} />
           </label>
         )}
+        {canLink ? (
+          <label className="field-label col-span-full sm:col-span-2">
+            Projecto
+            <Select value={linkedProject} onChange={setProjectId} options={projectOptions} />
+          </label>
+        ) : null}
         <label className="field-label">
           Método
           <input
@@ -525,7 +547,7 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
         </label>
       </div>
       {OWNER.includes(kind) && (
-        <p className="mt-4 text-xs leading-relaxed text-ink/45">
+        <p className="mt-4 text-xs leading-relaxed text-ink/70">
           Empréstimo ≠ pró-labore ≠ distribuição ≠ reembolso ≠ despesa pessoal pela empresa. Escolhe o
           tipo certo.
         </p>
@@ -535,7 +557,7 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
         <button type="submit" className="btn-solid">
           Guardar
         </button>
-        <button type="button" onClick={() => setOpen(false)} className="text-sm text-ink/45 hover:text-ink">
+        <button type="button" onClick={() => setOpen(false)} className="text-sm text-ink/70 hover:text-ink">
           Cancelar
         </button>
       </div>

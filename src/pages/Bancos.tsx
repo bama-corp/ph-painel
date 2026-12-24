@@ -1,6 +1,7 @@
 import { useCallback, useState, type FormEvent } from "react";
 import { useStore } from "../domain/store";
 import type { BankVaultItem } from "../domain/types";
+import { useConfirm } from "../ui/ConfirmDialog";
 import { Mark, PageHeader, Section } from "../ui/Page";
 
 type ItemDraft = {
@@ -57,12 +58,12 @@ function SecretRow({
 
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-ink/[0.06] py-2.5 last:border-0">
-      <span className="text-[0.65rem] font-medium uppercase tracking-[0.14em] text-ink/40">
+      <span className="text-[0.8rem] font-medium text-ink/65">
         {label}
       </span>
       <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
         {empty ? (
-          <span className="text-sm text-ink/30">—</span>
+          <span className="text-sm text-ink/60">—</span>
         ) : (
           <>
             <span className="num max-w-full truncate text-right text-sm text-ink">
@@ -71,7 +72,7 @@ function SecretRow({
             {sensitive ? (
               <button
                 type="button"
-                className="shrink-0 text-[0.65rem] text-ink/40 hover:text-ink"
+                className="shrink-0 text-[0.8rem] text-ink/65 hover:text-ink"
                 onClick={() => setRevealed((v) => !v)}
               >
                 {revealed ? "Ocultar" : "Ver"}
@@ -79,7 +80,7 @@ function SecretRow({
             ) : null}
             <button
               type="button"
-              className="shrink-0 text-[0.65rem] text-ink/40 hover:text-ink"
+              className="shrink-0 text-[0.8rem] text-ink/65 hover:text-ink"
               onClick={() => void copy()}
             >
               {copied ? "Copiado" : "Copiar"}
@@ -124,11 +125,12 @@ function ItemBlock({
   bankId: string;
   item: BankVaultItem;
 }) {
-  const { setBankVaultItem } = useStore();
+  const { setBankVaultItem, removeBankVaultItem } = useStore();
+  const confirm = useConfirm();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ItemDraft>(() => toDraft(item));
   const [err, setErr] = useState("");
-  const isCard = Boolean(item.cardNumber) || Boolean(draft.cardNumber);
+  const isCard = Boolean(item.card || item.cardNumber || draft.cardNumber);
 
   function startEdit() {
     setDraft(toDraft(item));
@@ -214,18 +216,33 @@ function ItemBlock({
         )}
         {err ? <p className="text-xs text-rust">{err}</p> : null}
         <div className="flex flex-wrap gap-2 pt-1">
-          <button type="submit" className="btn-solid !min-h-8 !px-3 !py-1.5 text-[0.7rem]">
+          <button type="submit" className="btn-solid !min-h-8 !px-3 !py-1.5 text-[0.82rem]">
             Guardar
           </button>
           <button
             type="button"
-            className="min-h-8 px-2 text-[0.7rem] text-ink/45 hover:text-ink"
+            className="min-h-8 px-2 text-[0.82rem] text-ink/70 hover:text-ink"
             onClick={() => {
               setEditing(false);
               setErr("");
             }}
           >
             Cancelar
+          </button>
+          <button
+            type="button"
+            className="ml-auto min-h-8 px-2 text-[0.82rem] text-rust hover:text-ink"
+            onClick={async () => {
+              const ok = await confirm({
+                eyebrow: "Bancos",
+                title: isCard ? "Apagar este cartão?" : "Apagar esta conta?",
+                body: "Sai do cofre em todos os aparelhos. O saldo em Contas não muda.",
+                confirmLabel: "Apagar",
+              });
+              if (ok) removeBankVaultItem(bankId, item.id);
+            }}
+          >
+            Apagar
           </button>
         </div>
       </form>
@@ -242,7 +259,7 @@ function ItemBlock({
         )}
         <button
           type="button"
-          className="text-[0.68rem] text-ink/40 hover:text-ink"
+          className="text-[0.8rem] text-ink/65 hover:text-ink"
           onClick={startEdit}
         >
           Editar
@@ -266,6 +283,97 @@ function ItemBlock({
   );
 }
 
+const EMPTY: ItemDraft = toDraft({ id: "" });
+
+function AddItem({ banks }: { banks: string[] }) {
+  const { addBankVaultItem } = useStore();
+  const [open, setOpen] = useState(false);
+  const [bank, setBank] = useState("");
+  const [card, setCard] = useState(false);
+  const [draft, setDraft] = useState<ItemDraft>(EMPTY);
+  const [err, setErr] = useState("");
+  const set = (k: keyof ItemDraft) => (v: string) => setDraft((d) => ({ ...d, [k]: v }));
+
+  function close() {
+    setOpen(false);
+    setBank("");
+    setDraft(EMPTY);
+    setErr("");
+  }
+
+  if (!open) {
+    return (
+      <button type="button" className="btn-solid mt-6" onClick={() => setOpen(true)}>
+        Adicionar conta ou cartão
+      </button>
+    );
+  }
+  return (
+    <form
+      className="panel mt-6 max-w-2xl space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const main = card ? draft.cardNumber : draft.accountNumber || draft.iban;
+        if (!main.trim()) {
+          setErr(card ? "Indica o número do cartão." : "Indica o número da conta ou o IBAN.");
+          return;
+        }
+        const r = addBankVaultItem(bank, { ...draft, card: card || undefined });
+        if (r.ok) close();
+        else setErr(r.reason);
+      }}
+    >
+      <div className="flex gap-2" role="group" aria-label="Tipo">
+        {[false, true].map((v) => (
+          <button
+            key={String(v)}
+            type="button"
+            aria-pressed={card === v}
+            className={card === v ? "btn-solid" : "btn-ghost"}
+            onClick={() => setCard(v)}
+          >
+            {v ? "Cartão" : "Conta"}
+          </button>
+        ))}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="field-label m-0 block">
+          Banco
+          <input
+            className="field m-0 text-sm font-normal normal-case tracking-normal text-ink"
+            list="cofre-bancos"
+            value={bank}
+            onChange={(e) => setBank(e.target.value)}
+            autoComplete="off"
+          />
+          <datalist id="cofre-bancos">
+            {banks.map((b) => (
+              <option key={b} value={b} />
+            ))}
+          </datalist>
+        </label>
+        <EditField label="Etiqueta (opcional)" value={draft.label} onChange={set("label")} />
+        {card ? (
+          <>
+            <EditField label="N° do Cartão" value={draft.cardNumber} onChange={set("cardNumber")} sensitive />
+            <EditField label="Data" value={draft.expiry} onChange={set("expiry")} />
+          </>
+        ) : (
+          <>
+            <EditField label="N° Conta" value={draft.accountNumber} onChange={set("accountNumber")} />
+            <EditField label="IBAN" value={draft.iban} onChange={set("iban")} />
+          </>
+        )}
+      </div>
+      {err ? <p className="text-sm text-rust">{err}</p> : null}
+      <div className="flex gap-2">
+        <button type="submit" className="btn-solid">Guardar</button>
+        <button type="button" className="btn-ghost" onClick={close}>Cancelar</button>
+      </div>
+    </form>
+  );
+}
+
 export function Bancos() {
   const { state } = useStore();
   const vault = state.bankVault ?? [];
@@ -273,13 +381,15 @@ export function Bancos() {
   return (
     <div className="page">
       <PageHeader title="Bancos">
-        Contas, IBANs e NIPs — dados locais deste dispositivo. NIP e CVV começam ocultos.
+        Contas, IBANs e cartões. Ficam neste aparelho e na tua nuvem; NIP e código começam ocultos.
       </PageHeader>
 
-      <p className="mt-3 max-w-xl text-xs leading-relaxed text-ink/45">
+      <p className="mt-3 max-w-xl text-xs leading-relaxed text-ink/70">
         Isto não é o saldo do painel (isso fica em Contas). Aqui é o cofre de referência para
         transferências e cartões. Usa Editar para corrigir.
       </p>
+
+      <AddItem banks={vault.map((b) => b.name)} />
 
       <div className="mt-10 space-y-10">
         {vault.map((bank) => (
@@ -299,7 +409,7 @@ export function Bancos() {
       </div>
 
       {vault.length === 0 ? (
-        <p className="mt-8 flex items-start gap-2 text-sm text-ink/45">
+        <p className="mt-8 flex items-start gap-2 text-sm text-ink/70">
           <Mark />
           Sem bancos no cofre.
         </p>

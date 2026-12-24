@@ -46,8 +46,8 @@ export function TaskSubtasks({ subtasks, disabled = false, onChange }: Props) {
   return (
     <div className="mt-2 max-w-xl">
       {total > 0 ? (
-        <p className="mb-1.5 text-[0.65rem] uppercase tracking-[0.14em] text-ink/35">
-          Subtarefas · <span className="num text-ink/55">{done}</span>/{total}
+        <p className="mb-1.5 text-[0.8rem] text-ink/65">
+          Subtarefas · <span className="num text-ink/75">{done}</span>/{total}
         </p>
       ) : null}
       <ul className="space-y-0.5 sm:space-y-1">
@@ -63,7 +63,7 @@ export function TaskSubtasks({ subtasks, disabled = false, onChange }: Props) {
             />
             <input
               className={`min-w-0 flex-1 border-b border-transparent bg-transparent py-2 text-base outline-none focus:border-ink/20 disabled:opacity-60 sm:py-0 sm:text-sm ${
-                s.done ? "text-ink/40 line-through" : "text-ink/75"
+                s.done ? "text-ink/65 line-through" : "text-ink/75"
               }`}
               defaultValue={s.title}
               key={`${s.id}-${s.title}`}
@@ -82,7 +82,7 @@ export function TaskSubtasks({ subtasks, disabled = false, onChange }: Props) {
             {!disabled ? (
               <button
                 type="button"
-                className="flex h-11 w-11 shrink-0 items-center justify-center text-base text-ink/30 hover:text-rust sm:h-auto sm:w-auto sm:text-[0.65rem] sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100"
+                className="flex h-11 w-11 shrink-0 items-center justify-center text-base text-ink/60 hover:text-rust sm:h-auto sm:w-auto sm:text-[0.8rem] sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100"
                 onClick={() => remove(s.id)}
                 aria-label="Apagar subtarefa"
               >
@@ -102,7 +102,7 @@ export function TaskSubtasks({ subtasks, disabled = false, onChange }: Props) {
               if (draft.trim()) commitAdd();
             }}
             placeholder="+ Subtarefa"
-            className="min-w-0 flex-1 border-b border-ink/10 bg-transparent py-2 text-base text-ink/70 outline-none placeholder:text-ink/30 focus:border-ink/30 sm:py-1 sm:text-sm"
+            className="min-w-0 flex-1 border-b border-ink/10 bg-transparent py-2 text-base text-ink/70 outline-none placeholder:text-ink/50 focus:border-ink/30 sm:py-1 sm:text-sm"
             aria-label="Nova subtarefa"
           />
         </div>

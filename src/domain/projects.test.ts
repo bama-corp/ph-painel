@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   coerceProject,
   createPhase,
+  createProject,
   draftProjectFromCatalogItem,
   mergeProjects,
   phasesProgress,
@@ -20,6 +21,11 @@ function sample(over: Partial<Project> = {}): Project {
     phases: [],
     catalogSlug: "",
     updatedAt: "2026-10-27T10:00:00.000Z",
+    version: 2,
+    category: "",
+    priority: null,
+    startsAt: "",
+    plan: {},
     ...over,
   };
 }
@@ -68,5 +74,18 @@ describe("projectos", () => {
     expect(draft.catalogSlug).toBe("portfolio");
     expect(draft.phases.length).toBe(3);
     expect(createPhase("X").title).toBe("X");
+  });
+
+  it("coerce migra registo antigo para v2", () => {
+    const c = coerceProject({ id: "old", name: "Legado", note: "Obj", phases: [{ title: "F", done: true }] });
+    expect(c?.version).toBe(2);
+    expect(c?.plan.objective).toBe("Obj");
+    expect(c?.phases[0]?.state).toBe("concluida");
+  });
+
+  it("createProject inclui schema v2", () => {
+    const p = createProject({ name: "N" });
+    expect(p.version).toBe(2);
+    expect(p.plan).toEqual({});
   });
 });

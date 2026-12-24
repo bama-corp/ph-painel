@@ -2,11 +2,14 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } 
 import { ENTITY } from "../domain/labels";
 import { MONTHS_PT, formatDatePt, todayIso } from "../domain/money";
 import {
+  parseEventNote,
   QUADRANT_LABEL,
   type Task,
 } from "../domain/tasks";
+import { eventAlertPhase, eventStartMs, eventHasTime } from "../domain/calendarEvents";
 import { dueUrgency, dueUrgencyClass } from "../domain/tasksReview";
 import { Mark } from "./Page";
+import { PagedList } from "./Pager";
 
 const WEEKDAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"] as const;
 
@@ -19,6 +22,7 @@ type Props = {
   detail?: ReactNode;
   emptyDayLabel?: string;
   undatedLabel?: string;
+  variant?: "deadlines" | "events";
 };
 
 function toIso(y: number, m: number, d: number): string {
@@ -81,7 +85,9 @@ export function CalendarBoard({
   detail,
   emptyDayLabel = "Sem prazos neste dia.",
   undatedLabel = "Sem data",
+  variant = "deadlines",
 }: Props) {
+  const isEvents = variant === "events";
   const today = todayIso();
   const base = today.match(/^(\d{4})-(\d{2})/)!;
   const [viewY, setViewY] = useState(Number(base[1]));
@@ -108,8 +114,23 @@ export function CalendarBoard({
       list.push(t);
       map.set(t.due, list);
     }
+    if (isEvents) {
+      for (const [ymd, list] of map) {
+        map.set(
+          ymd,
+          [...list].sort((a, b) => {
+            const ta = parseEventNote(a.note).time;
+            const tb = parseEventNote(b.note).time;
+            if (ta && tb) return ta.localeCompare(tb);
+            if (ta) return -1;
+            if (tb) return 1;
+            return a.title.localeCompare(b.title);
+          }),
+        );
+      }
+    }
     return map;
-  }, [open]);
+  }, [open, isEvents]);
 
   const cells = useMemo(() => monthCells(viewY, viewM), [viewY, viewM]);
   const monthLabel = `${MONTHS_PT[viewM - 1]} ${viewY}`;
@@ -148,25 +169,27 @@ export function CalendarBoard({
         <div>
           <p className="eyebrow flex items-center gap-2">
             <Mark tone="pine" />
-            Calendário · prazos
+            {isEvents ? "Calendário · eventos" : "Calendário · prazos"}
           </p>
-          <p className="mt-2 max-w-xl text-sm text-ink/45">
-            Tarefas com prazo no dia. Arrasta entre dias — ou tira o prazo em «Sem data».
+          <p className="mt-2 max-w-xl text-sm text-ink/70">
+            {isEvents
+              ? "Eventos com hora no dia. Clica no dia à direita — lembrete no telemóvel 30 min antes."
+              : "Tarefas com prazo no dia. Arrasta entre dias — ou tira o prazo em «Sem data»."}
           </p>
         </div>
         <div className="flex items-center gap-3">
           <button
             type="button"
-            className="text-xs uppercase tracking-[0.12em] text-ink/40 hover:text-ink"
+            className="text-xs text-ink/65 hover:text-ink"
             onClick={() => shiftMonth(-1)}
             aria-label="Mês anterior"
           >
             ‹
           </button>
-          <p className="font-display text-[1.05rem] tracking-tight tabular-nums">{monthLabel}</p>
+          <p className="font-display text-[1.05rem] tracking-tight lining-nums tabular-nums">{monthLabel}</p>
           <button
             type="button"
-            className="text-xs uppercase tracking-[0.12em] text-ink/40 hover:text-ink"
+            className="text-xs text-ink/65 hover:text-ink"
             onClick={() => shiftMonth(1)}
             aria-label="Mês seguinte"
           >
@@ -174,7 +197,7 @@ export function CalendarBoard({
           </button>
           <button
             type="button"
-            className="text-[0.65rem] uppercase tracking-[0.12em] text-ink/40 hover:text-ink"
+            className="text-[0.8rem] text-ink/65 hover:text-ink"
             onClick={() => {
               const t = todayIso();
               const [y, m] = t.split("-").map(Number);
@@ -194,7 +217,7 @@ export function CalendarBoard({
             {WEEKDAYS.map((d) => (
               <p
                 key={d}
-                className="py-2 text-center text-[0.65rem] uppercase tracking-[0.12em] text-ink/35"
+                className="py-2 text-center text-[0.8rem] text-ink/65"
               >
                 {d}
               </p>
@@ -210,8 +233,8 @@ export function CalendarBoard({
                 <div
                   key={c.iso}
                   className={`min-h-[5.5rem] border-b border-r border-ink/12 p-1.5 sm:min-h-[6.5rem] sm:p-2 ${
-                    !c.inMonth ? "bg-wash/30" : ""
-                  } ${isOver ? "bg-wash/70" : ""} ${isFocus ? "bg-wash/50" : ""}`}
+                    !c.inMonth ? "bg-wash/50" : "bg-wash"
+                  } ${isOver ? "bg-live/10" : ""} ${isToday ? "now-live-quiet" : ""} ${isFocus && !isToday ? "ring-1 ring-inset ring-ink/20" : ""}`}
                   onDragOver={(e) => {
                     e.preventDefault();
                     setDragOver(c.iso);
@@ -225,18 +248,22 @@ export function CalendarBoard({
                   onClick={() => setFocusDay(c.iso)}
                 >
                   <p
-                    className={`num text-[0.7rem] ${
-                      isToday
-                        ? "text-pine"
-                        : c.inMonth
-                          ? "text-ink/55"
-                          : "text-ink/25"
+                    className={`num text-[0.82rem] ${
+                      isToday ? "text-live font-semibold" : c.inMonth ? "text-ink" : "text-ink/65"
                     }`}
                   >
                     {c.day}
+                    {isToday ? <span className="badge-now ml-1 align-middle">Hoje</span> : null}
                   </p>
                   <ul className="mt-1 flex flex-col gap-0.5">
-                    {rows.slice(0, 3).map((t) => (
+                    {rows.slice(0, 3).map((t) => {
+                      const evTime = isEvents ? parseEventNote(t.note).time : "";
+                      const startMs =
+                        isEvents && evTime && t.due ? eventStartMs(t.due, evTime) : null;
+                      const hot =
+                        startMs != null &&
+                        ["now", "lead", "soon"].includes(eventAlertPhase(startMs) ?? "");
+                      return (
                       <li key={t.id}>
                         <button
                           type="button"
@@ -251,20 +278,31 @@ export function CalendarBoard({
                             setFocusDay(c.iso);
                           }}
                           title={t.title}
-                          className={`flex w-full items-center gap-1 truncate text-left text-[0.65rem] leading-tight ${
-                            selectedId === t.id ? "text-ink" : "text-ink/65 hover:text-ink"
+                          className={`flex w-full items-center gap-1 truncate text-left text-[0.8rem] leading-tight ${
+                            selectedId === t.id || hot ? "text-ink" : "text-ink/65 hover:text-ink"
                           }`}
                         >
                           <span
-                            className={`h-1.5 w-1.5 shrink-0 ${TILE[t.quadrant || "none"]}`}
+                            className={`h-1.5 w-1.5 shrink-0 ${
+                              hot ? "bg-live" : TILE[t.quadrant || "none"]
+                            }`}
                             aria-hidden
                           />
-                          <span className="truncate">{t.title}</span>
+                          <span className="truncate">
+                            {evTime ? (
+                              <span className="num tabular-nums text-ink/70">{evTime} </span>
+                            ) : null}
+                            {t.title}
+                            {isEvents && t.due && !eventHasTime(t) ? (
+                              <span className="text-ink/50"> · sem hora</span>
+                            ) : null}
+                          </span>
                         </button>
                       </li>
-                    ))}
+                    );
+                    })}
                     {rows.length > 3 ? (
-                      <li className="num text-[0.58rem] text-ink/30">+{rows.length - 3}</li>
+                      <li className="num text-[0.72rem] text-ink/60">+{rows.length - 3}</li>
                     ) : null}
                   </ul>
                 </div>
@@ -278,22 +316,23 @@ export function CalendarBoard({
             <p className="eyebrow flex items-center gap-2">
               <Mark tone="copper" />
               {focusDay ? formatDatePt(focusDay) : "Dia"}
-              <span className="num text-ink/30">{dayTasks.length}</span>
+              <span className="num text-ink/60">{dayTasks.length}</span>
             </p>
             {focusDay && dayTasks.length === 0 ? (
-              <p className="mt-3 text-sm text-ink/40">{emptyDayLabel}</p>
+              <p className="mt-3 text-sm text-ink/65">{emptyDayLabel}</p>
             ) : (
-              <ul className="mt-3 flex flex-col gap-2">
+              <PagedList className="mt-3 flex flex-col gap-2" size={5} resetKey={focusDay ?? ""} compact label="Páginas do dia">
                 {dayTasks.map((t) => (
                   <SideChip
                     key={t.id}
                     task={t}
+                    variant={variant}
                     selected={selectedId === t.id}
                     onDragStart={onDragStart}
                     onSelect={onSelect}
                   />
                 ))}
-              </ul>
+              </PagedList>
             )}
           </div>
 
@@ -311,24 +350,25 @@ export function CalendarBoard({
             <p className="eyebrow flex items-center gap-2">
               <Mark tone="soft" />
               {undatedLabel}
-              <span className="num text-ink/30">{undated.length}</span>
+              <span className="num text-ink/60">{undated.length}</span>
             </p>
-            <p className="mt-1 text-[0.72rem] text-ink/40">Arrasta para cá para limpar o prazo.</p>
-            <ul className="scroll-panel mt-3 flex max-h-48 flex-col gap-2 overflow-y-auto">
+            <p className="mt-1 text-[0.82rem] text-ink/65">Arrasta para cá para limpar o prazo.</p>
+            <PagedList className="mt-3 flex flex-col gap-2" size={5} compact label="Páginas sem prazo">
               {undated.length === 0 ? (
-                <li className="text-sm text-ink/35">Todas com prazo.</li>
+                <li className="text-sm text-ink/65">Todas com prazo.</li>
               ) : (
                 undated.map((t) => (
                   <SideChip
                     key={t.id}
                     task={t}
+                    variant={variant}
                     selected={selectedId === t.id}
                     onDragStart={onDragStart}
                     onSelect={onSelect}
                   />
                 ))
               )}
-            </ul>
+            </PagedList>
           </div>
 
           {detail ? (
@@ -348,16 +388,19 @@ export function CalendarBoard({
 
 function SideChip({
   task,
+  variant,
   selected,
   onDragStart,
   onSelect,
 }: {
   task: Task;
+  variant: "deadlines" | "events";
   selected: boolean;
   onDragStart: (e: DragEvent, id: string) => void;
   onSelect: (t: Task) => void;
 }) {
   const u = task.due ? dueUrgency(task.due) : "none";
+  const ev = variant === "events" ? parseEventNote(task.note) : null;
   const origin = useRef<{ x: number; y: number } | null>(null);
 
   return (
@@ -380,12 +423,24 @@ function SideChip({
       }`}
     >
       <span className="line-clamp-2 text-sm leading-snug text-ink/80">{task.title}</span>
-      <span className="mt-1 flex flex-wrap gap-x-2 text-[0.65rem] uppercase tracking-[0.1em] text-ink/35">
+      <span className="mt-1 flex flex-wrap gap-x-2 text-[0.8rem] text-ink/65">
+        {ev?.time ? <span className="num tabular-nums">{ev.time}</span> : null}
+        {ev?.place ? <span>{ev.place}</span> : null}
         {task.entityId !== "pessoal" ? (
           <span>{ENTITY[task.entityId]?.short ?? task.entityId}</span>
         ) : null}
-        {task.quadrant ? <span>{QUADRANT_LABEL[task.quadrant]}</span> : null}
-        {task.due ? <span className={dueUrgencyClass(u)}>prazo</span> : <span>sem data</span>}
+        {variant === "deadlines" && task.quadrant ? (
+          <span>{QUADRANT_LABEL[task.quadrant]}</span>
+        ) : null}
+        {variant === "deadlines" ? (
+          task.due ? (
+            <span className={dueUrgencyClass(u)}>prazo</span>
+          ) : (
+            <span>sem data</span>
+          )
+        ) : ev?.time ? null : (
+          <span className="text-rust/80">sem hora</span>
+        )}
       </span>
     </button>
   );

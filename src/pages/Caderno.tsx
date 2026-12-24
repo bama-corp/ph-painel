@@ -8,10 +8,22 @@ import {
   RITMO,
   type ManualSection,
 } from "../domain/cadernoManual";
+import {
+  compareBackup,
+  downloadBackup,
+  dropBeforeImport,
+  keepBeforeImport,
+  parseBackup,
+  readBeforeImport,
+  restoreLists,
+  type Backup,
+} from "../domain/backup";
 import { formatOfflineBytes, formatOfflineWhen } from "../domain/offline";
 import { formatDatePt, todayIso } from "../domain/money";
 import { useStore } from "../domain/store";
 import { Mark, PageHeader, Section, Sep } from "../ui/Page";
+import { PagedList } from "../ui/Pager";
+import { useUndo } from "../ui/Undo";
 
 type Vista = "fundamentos" | "glossario" | "mapa" | "notas";
 
@@ -63,7 +75,7 @@ function TermBody({ text }: { text: string }) {
         if (bullet) {
           return (
             <p key={i} className="glossario-step">
-              <span className="shrink-0 text-ink/35">·</span>
+              <span className="shrink-0 text-ink/65">·</span>
               <span className="min-w-0 flex-1">{bullet[1]}</span>
             </p>
           );
@@ -82,14 +94,14 @@ function TermBody({ text }: { text: string }) {
 /** Glossário / como fazer — tipografia folgada; passos com indentação. */
 function CompactTerms({ terms }: { terms: { t: string; d: string }[] }) {
   return (
-    <ul>
+    <PagedList size={10} resetKey={terms[0]?.t} label="Páginas dos termos">
       {terms.map((r) => (
         <li key={r.t} className="glossario-term">
           <p className="glossario-term-title">{r.t}</p>
           <TermBody text={r.d} />
         </li>
       ))}
-    </ul>
+    </PagedList>
   );
 }
 
@@ -99,8 +111,7 @@ export function Caderno() {
     addNote,
     setNote,
     removeNote,
-    downloadJson,
-    importJson,
+    restoreState,
     offlineMeta,
     offlineLog,
     syncStatus,
@@ -109,6 +120,9 @@ export function Caderno() {
   const [body, setBody] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [importMsg, setImportMsg] = useState("");
+  const [incoming, setIncoming] = useState<{ name: string; backup: Backup } | null>(null);
+  const [previous, setPrevious] = useState<Backup | null>(readBeforeImport);
+  const offerUndo = useUndo();
   const [showBackup, setShowBackup] = useState(false);
   const [vista, setVista] = useState<Vista>("fundamentos");
   const [query, setQuery] = useState("");
@@ -126,15 +140,51 @@ export function Caderno() {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      const text = String(reader.result ?? "");
-      const r = importJson(text);
+      const r = parseBackup(String(reader.result ?? ""));
       if (!r.ok) {
+        setIncoming(null);
         setImportMsg(r.reason);
         return;
       }
-      setImportMsg(`Importado: ${file.name}`);
+      setImportMsg("");
+      setIncoming({ name: file.name, backup: r.backup });
     };
     reader.readAsText(file);
+  }
+
+  /** As listas gravam-se mesmo antes de recarregar, para nenhum módulo aberto as repor. */
+  function applyBackup(b: Backup, exact: boolean) {
+    restoreState({
+      ...b.finance,
+      prefs: b.finance.prefs ?? state.prefs,
+      bankVault: b.finance.bankVault?.length ? b.finance.bankVault : state.bankVault,
+    });
+    const { lists } = b;
+    if (!lists) return;
+    window.setTimeout(() => {
+      restoreLists(lists, { exact });
+      window.location.reload();
+    }, 900);
+  }
+
+  function onConfirmImport() {
+    if (!incoming) return;
+    if (!keepBeforeImport(state)) {
+      setImportMsg("Sem espaço para guardar o estado de agora. Descarrega primeiro uma cópia.");
+      return;
+    }
+    setPrevious(readBeforeImport());
+    applyBackup(incoming.backup, false);
+    setImportMsg(`Importado: ${incoming.name}`);
+    setIncoming(null);
+  }
+
+  function onUndoImport() {
+    if (!previous) return;
+    applyBackup(previous, true);
+    dropBeforeImport();
+    setPrevious(null);
+    setImportMsg("Voltou ao que estava antes da importação.");
   }
 
   function submit(e: FormEvent) {
@@ -186,12 +236,12 @@ export function Caderno() {
                 className={`caderno-tab ${
                   on
                     ? "border-b-2 border-ink text-ink"
-                    : "border-b-2 border-transparent text-ink/40 hover:text-ink/70"
+                    : "border-b-2 border-transparent text-ink/65 hover:text-ink/70"
                 }`}
               >
                 {v.label}
                 {v.id === "notas" && state.notes.length > 0 ? (
-                  <span className="ml-1.5 num text-ink/35">{state.notes.length}</span>
+                  <span className="ml-1.5 num text-ink/65">{state.notes.length}</span>
                 ) : null}
               </button>
             );
@@ -202,9 +252,9 @@ export function Caderno() {
           <button
             type="button"
             className="btn-ghost !min-h-10 !px-3 !py-2 text-xs sm:!min-h-0 sm:!py-1.5"
-            onClick={() => downloadJson()}
+            onClick={() => downloadBackup(state)}
           >
-            Exportar
+            Descarregar tudo
           </button>
           <label className="btn-ghost !min-h-10 !px-3 !py-2 cursor-pointer text-xs sm:!min-h-0 sm:!py-1.5">
             Importar
@@ -220,34 +270,99 @@ export function Caderno() {
           </label>
           <button
             type="button"
-            className="min-h-10 px-2 text-[0.68rem] uppercase tracking-[0.14em] text-ink/35 hover:text-ink/60 sm:min-h-0"
+            className="min-h-10 px-2 text-[0.8rem] text-ink/65 hover:text-ink/75 sm:min-h-0"
             onClick={() => setShowBackup((x) => !x)}
           >
             {showBackup ? "Ocultar backup" : "Backup"}
           </button>
-          {importMsg ? <span className="text-xs text-pine">{importMsg}</span> : null}
+          {importMsg ? (
+            <span className="text-xs text-pine" role="status">
+              {importMsg}
+            </span>
+          ) : null}
         </div>
       </div>
 
-      {showBackup ? (
-        <div className="mt-3 max-w-xl space-y-3 border border-ink/10 bg-wash/40 p-3 text-xs leading-relaxed text-ink/55">
-          <p>
-            schema v{state.schemaVersion} · snapshot {formatDatePt(state.asOf)}. Os dados vivem no
-            localStorage deste domínio (localhost ≠ vercel.app).
+      {incoming ? (
+        <section className="panel mt-4 max-w-xl" aria-label="Confirmar importação">
+          <h2 className="font-display text-lg font-semibold tracking-tight">Importar «{incoming.name}»?</h2>
+          <p className="mt-1 text-sm text-ink/75">
+            {incoming.backup.exportedAt
+              ? `Cópia de ${formatDatePt(incoming.backup.exportedAt.slice(0, 10))}. `
+              : ""}
+            {incoming.backup.lists
+              ? "As Finanças ficam como no ficheiro. Nas listas, o que criaste depois mantém-se."
+              : "Este ficheiro só tem Finanças: as tarefas e o resto ficam como estão."}{" "}
+            Podes voltar atrás.
           </p>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.72rem]">
-            <dt className="text-ink/40">Última gravação offline</dt>
+          <table className="mt-4 w-full text-sm">
+            <thead>
+              <tr className="border-b border-ink/15 text-left text-ink/70">
+                <th className="py-1.5 font-medium" aria-label="Módulo" />
+                <th className="py-1.5 text-right font-medium">Agora</th>
+                <th className="py-1.5 text-right font-medium">No ficheiro</th>
+              </tr>
+            </thead>
+            <tbody>
+              {compareBackup(state, incoming.backup).map((c) => (
+                <tr key={c.label} className="border-b border-ink/[0.07]">
+                  <td className="py-1.5">{c.label}</td>
+                  <td className="num py-1.5 text-right">{c.now}</td>
+                  <td className={`num py-1.5 text-right ${c.file !== null && c.file < c.now ? "text-rust" : ""}`}>
+                    {c.file ?? "–"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button type="button" className="btn-solid" onClick={onConfirmImport}>
+              Importar
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => setIncoming(null)}>
+              Cancelar
+            </button>
+          </div>
+        </section>
+      ) : previous ? (
+        <p className="mt-4 text-sm text-ink/75">
+          Fizeste uma importação.{" "}
+          <button type="button" className="border-b border-ink/30 hover:border-ink" onClick={onUndoImport}>
+            Voltar ao que estava antes
+          </button>
+          {" · "}
+          <button
+            type="button"
+            className="border-b border-ink/30 hover:border-ink"
+            onClick={() => {
+              dropBeforeImport();
+              setPrevious(null);
+            }}
+          >
+            Está tudo bem, esquecer
+          </button>
+        </p>
+      ) : null}
+
+      {showBackup ? (
+        <div className="mt-3 max-w-xl space-y-3 border border-ink/10 bg-wash/40 p-3 text-xs leading-relaxed text-ink/75">
+          <p>
+            «Descarregar tudo» junta Finanças, notas, tarefas, rotinas, projectos e skills num
+            ficheiro. Inclui os dados dos Bancos: guarda-o num sítio seguro.
+          </p>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[0.82rem]">
+            <dt className="text-ink/65">Última gravação offline</dt>
             <dd className="text-ink/75">{formatOfflineWhen(offlineMeta.lastWriteAt)}</dd>
-            <dt className="text-ink/40">Tamanho</dt>
+            <dt className="text-ink/65">Tamanho</dt>
             <dd className="num text-ink/75">{formatOfflineBytes(offlineMeta.bytes)}</dd>
-            <dt className="text-ink/40">Sync Neon</dt>
+            <dt className="text-ink/65">Sync Neon</dt>
             <dd className="text-ink/75">{syncStatus}</dd>
           </dl>
           {offlineMeta.lastOccurrence ? (
             <p>
-              <span className="text-ink/40">Última ocorrência · </span>
+              <span className="text-ink/65">Última ocorrência · </span>
               <span className="text-ink/80">{offlineMeta.lastOccurrence.label}</span>
-              <span className="mt-0.5 block text-[0.65rem] text-ink/35">
+              <span className="mt-0.5 block text-[0.8rem] text-ink/65">
                 {formatOfflineWhen(offlineMeta.lastOccurrence.at)}
               </span>
             </p>
@@ -255,18 +370,13 @@ export function Caderno() {
           {offlineLog.length > 0 ? (
             <ul className="max-h-40 space-y-1 overflow-y-auto border-t border-ink/8 pt-2">
               {offlineLog.slice(0, 10).map((o) => (
-                <li key={o.id} className="text-[0.72rem]">
+                <li key={o.id} className="text-[0.82rem]">
                   <span className="text-ink/75">{o.label}</span>
-                  <span className="ml-2 text-ink/35">{formatOfflineWhen(o.at)}</span>
+                  <span className="ml-2 text-ink/65">{formatOfflineWhen(o.at)}</span>
                 </li>
               ))}
             </ul>
           ) : null}
-          <p>
-            F12 →{" "}
-            <code className="text-ink/60">copy(localStorage.getItem(&quot;ph-painel-v3&quot;))</code> →
-            ficheiro .json → Importar.
-          </p>
         </div>
       ) : null}
 
@@ -277,7 +387,7 @@ export function Caderno() {
               <Mark />
               <h2 className="section-title text-xl">Seis regras</h2>
             </div>
-            <p className="mt-2 text-sm text-ink/45">Se só te lembrares disto, o painel já funciona.</p>
+            <p className="mt-2 text-sm text-ink/70">Se só te lembrares disto, o painel já funciona.</p>
             <ol className="mt-5">
               {REGRAS.map((r, i) => (
                 <li key={r.t} className="border-b border-ink/[0.07] py-3.5 first:pt-0">
@@ -294,7 +404,7 @@ export function Caderno() {
               <Mark tone="pine" />
               <h2 className="section-title text-xl">Distinções</h2>
             </div>
-            <p className="mt-2 text-sm text-ink/45">
+            <p className="mt-2 text-sm text-ink/70">
               Confundir estes pares é a forma mais rápida de mentir aos números.
             </p>
             <div className="mt-5">
@@ -323,17 +433,17 @@ export function Caderno() {
               />
             </label>
             {!searching && activeTopic ? (
-              <p className="text-xs text-ink/40">{activeTopic.terms.length} termos nesta área</p>
+              <p className="text-xs text-ink/65">{activeTopic.terms.length} termos nesta área</p>
             ) : null}
             {searching ? (
-              <p className="text-xs text-ink/40">
+              <p className="text-xs text-ink/65">
                 {glossarioFiltrado.reduce((n, s) => n + s.terms.length, 0)} resultados
               </p>
             ) : null}
           </div>
 
           {glossarioFiltrado.length === 0 ? (
-            <p className="mt-8 text-sm text-ink/45">Nenhum termo bate com «{query.trim()}».</p>
+            <p className="mt-8 text-sm text-ink/70">Nenhum termo bate com «{query.trim()}».</p>
           ) : searching ? (
             <div className="mt-6">
               <CompactTerms terms={glossarioFiltrado.flatMap((s) => s.terms)} />
@@ -357,7 +467,7 @@ export function Caderno() {
                       className={`caderno-topic-tab ${
                         on
                           ? "border-b-2 border-ink text-ink"
-                          : "border-b-2 border-transparent text-ink/40 hover:text-ink/70"
+                          : "border-b-2 border-transparent text-ink/65 hover:text-ink/70"
                       }`}
                     >
                       {sec.title}
@@ -369,7 +479,7 @@ export function Caderno() {
               {activeTopic ? (
                 <div className="mt-6">
                   {activeTopic.hint ? (
-                    <p className="mb-4 max-w-xl text-sm text-ink/45">{activeTopic.hint}</p>
+                    <p className="mb-4 max-w-xl text-sm text-ink/70">{activeTopic.hint}</p>
                   ) : null}
                   <CompactTerms terms={activeTopic.terms} />
                 </div>
@@ -386,7 +496,7 @@ export function Caderno() {
               <Mark tone="pine" />
               <h2 className="section-title text-xl">Ritmo</h2>
             </div>
-            <p className="mt-2 text-sm text-ink/45">Gatilhos, não disciplina infinita.</p>
+            <p className="mt-2 text-sm text-ink/70">Gatilhos, não disciplina infinita.</p>
             <div className="mt-5">
               <CompactTerms terms={RITMO} />
             </div>
@@ -396,7 +506,7 @@ export function Caderno() {
               <Mark tone="soft" />
               <h2 className="section-title text-xl">Onde fazer</h2>
             </div>
-            <p className="mt-2 text-sm text-ink/45">Cada página tem um trabalho.</p>
+            <p className="mt-2 text-sm text-ink/70">Cada página tem um trabalho.</p>
             <ul className="mt-5">
               {MENUS.map((m) => (
                 <li
@@ -409,13 +519,13 @@ export function Caderno() {
                   >
                     {m.label}
                   </Link>
-                  <p className="text-sm leading-snug text-ink/55 sm:max-w-[16rem] sm:text-right">
+                  <p className="text-sm leading-snug text-ink/75 sm:max-w-[16rem] sm:text-right">
                     {m.d}
                   </p>
                 </li>
               ))}
             </ul>
-            <p className="mt-5 text-sm leading-relaxed text-ink/50">
+            <p className="mt-5 text-sm leading-relaxed text-ink/70">
               O <span className="text-ink/70">Assistente</span> é o botão flutuante no canto — propõe;
               tu confirmas no ledger.
             </p>
@@ -468,17 +578,23 @@ export function Caderno() {
             </form>
 
             {state.notes.length === 0 ? (
-              <p className="mt-10 text-sm text-ink/45">Ainda sem notas tuas.</p>
+              <p className="mt-10 text-sm text-ink/70">Ainda sem notas tuas.</p>
             ) : (
-              <ul className="mt-10 space-y-0">
+              <PagedList className="mt-10 space-y-0" size={6} label="Páginas das notas">
                 {state.notes.map((n) => (
-                  <li key={n.id} className="border-b border-ink/10 py-6 first:pt-0">
+                  <li
+                    key={n.id}
+                    className={`border-b border-ink/10 py-6 first:pt-0 ${
+                      n.at === todayIso() ? "is-today px-3" : ""
+                    }`}
+                  >
                     <div className="flex flex-wrap items-baseline justify-between gap-3">
                       <p className="eyebrow flex items-center gap-2">
-                        <Mark tone="soft" />
+                        <Mark tone={n.at === todayIso() ? "live" : "soft"} />
                         {formatDatePt(n.at)}
+                        {n.at === todayIso() ? <span className="badge-hoje">Hoje</span> : null}
                       </p>
-                      <div className="flex gap-4 text-[0.72rem] uppercase tracking-[0.14em] text-ink/40">
+                      <div className="flex gap-4 text-[0.82rem] text-ink/65">
                         <button type="button" className="hover:text-ink" onClick={() => startEdit(n.id)}>
                           Editar
                         </button>
@@ -488,6 +604,9 @@ export function Caderno() {
                           onClick={() => {
                             if (editing === n.id) cancelEdit();
                             removeNote(n.id);
+                            offerUndo("Nota apagada", () =>
+                              addNote({ at: n.at, title: n.title, body: n.body }),
+                            );
                           }}
                         >
                           Apagar
@@ -502,7 +621,7 @@ export function Caderno() {
                     ) : null}
                   </li>
                 ))}
-              </ul>
+              </PagedList>
             )}
           </Section>
         </>

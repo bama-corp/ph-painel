@@ -8,6 +8,7 @@ import {
   upsertTask,
   upsertTasksBatch,
 } from "../../server/db.mjs";
+import { savingTasks } from "../../server/reminders.mjs";
 
 function getOrigin(req) {
   return req.headers?.origin || req.headers?.Origin;
@@ -92,7 +93,7 @@ export default async function handler(req, res) {
           return;
         }
         try {
-          const saved = await upsertTasksBatch(sql, tasks);
+          const saved = await savingTasks(sql, tasks, () => upsertTasksBatch(sql, tasks));
           json(res, 200, { ok: true, tasks: saved }, origin);
         } catch (e) {
           json(res, 400, { error: e.message || "Tarefas inválidas." }, origin);
@@ -108,7 +109,7 @@ export default async function handler(req, res) {
       if (typeof body === "string") body = JSON.parse(body || "{}");
       const payload = { ...(body?.task ?? body ?? {}), id };
       try {
-        const task = await upsertTask(sql, payload);
+        const task = await savingTasks(sql, [payload], () => upsertTask(sql, payload));
         json(res, 200, { ok: true, task }, origin);
       } catch (e) {
         json(res, 400, { error: e.message || "Tarefa inválida." }, origin);
@@ -117,7 +118,7 @@ export default async function handler(req, res) {
     }
 
     if (req.method === "DELETE") {
-      const r = await deleteTask(sql, id);
+      const r = await savingTasks(sql, [{ id }], () => deleteTask(sql, id));
       if (!r.deleted) {
         json(res, 404, { error: "Tarefa não encontrada.", id }, origin);
         return;

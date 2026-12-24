@@ -8,6 +8,7 @@ import {
   upsertRoutine,
   upsertRoutinesBatch,
 } from "../../server/db.mjs";
+import { savingRoutines } from "../../server/reminders.mjs";
 
 function getOrigin(req) {
   return req.headers?.origin || req.headers?.Origin;
@@ -92,7 +93,7 @@ export default async function handler(req, res) {
           return;
         }
         try {
-          const saved = await upsertRoutinesBatch(sql, routines);
+          const saved = await savingRoutines(sql, () => upsertRoutinesBatch(sql, routines));
           json(res, 200, { ok: true, routines: saved }, origin);
         } catch (e) {
           json(res, 400, { error: e.message || "Rotinas inválidas." }, origin);
@@ -108,7 +109,7 @@ export default async function handler(req, res) {
       if (typeof body === "string") body = JSON.parse(body || "{}");
       const payload = { ...(body?.routine ?? body ?? {}), id };
       try {
-        const routine = await upsertRoutine(sql, payload);
+        const routine = await savingRoutines(sql, () => upsertRoutine(sql, payload));
         json(res, 200, { ok: true, routine }, origin);
       } catch (e) {
         json(res, 400, { error: e.message || "Rotina inválida." }, origin);
@@ -117,7 +118,7 @@ export default async function handler(req, res) {
     }
 
     if (req.method === "DELETE") {
-      const r = await deleteRoutine(sql, id);
+      const r = await savingRoutines(sql, () => deleteRoutine(sql, id));
       if (!r.deleted) {
         json(res, 404, { error: "Rotina não encontrada.", id }, origin);
         return;

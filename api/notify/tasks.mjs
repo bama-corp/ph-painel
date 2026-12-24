@@ -9,11 +9,10 @@ import {
   authorizeNotify,
   buildTasksDigest,
   buildTestNotify,
-  deliverRoutineReminders,
   notifyChannelsConfigured,
-  routineReminders,
   sendNotify,
 } from "../server/notify.mjs";
+import { deliverReminders, tomorrowReminders } from "../server/reminders.mjs";
 
 function getOrigin(req) {
   return req.headers?.origin || req.headers?.Origin;
@@ -111,7 +110,8 @@ export default async function handler(req, res) {
     const tasks = await listTasks(sql);
     const routines = await listRoutines(sql);
     const digest = buildTasksDigest(tasks, { routines });
-    const reminders = routineReminders(routines);
+    const events = tasks.filter((t) => t.bundle === "eventos");
+    const reminders = tomorrowReminders({ routines, events });
 
     if (dry) {
       json(res, 200, { ok: true, dry: true, digest, reminders, channels }, origin);
@@ -128,7 +128,7 @@ export default async function handler(req, res) {
       json(res, 502, { error: sent.reason, digest, channels }, origin);
       return;
     }
-    const reminderReport = await deliverRoutineReminders(routines);
+    const reminderReport = await deliverReminders(reminders);
     json(
       res,
       200,

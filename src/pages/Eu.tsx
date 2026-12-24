@@ -2,7 +2,6 @@ import { motion } from "framer-motion";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
-  buildAlerts,
   custodyInAccount,
   fluxoMes,
   liquidityByEntity,
@@ -29,13 +28,21 @@ export function Eu() {
   );
   const empresas = companies.reduce((s, id) => s + (byEntity[id] ?? 0), 0);
   const u = unallocated(state);
-  const alerts = buildAlerts(state);
   const fluxo = fluxoMes(state);
   const banks = state.accounts.filter((a) => a.entityId === "pessoal");
   const owner = ownerCurrent(state);
   const fluxoSaldo =
     fluxo.entradas - fluxo.despesas - fluxo.investimentos - fluxo.dividasPagas;
   const posicao = p.proprio + p.receber - p.dividasOwn;
+  const fluxoVazio = [
+    fluxo.entradas,
+    fluxo.despesas,
+    fluxo.transferencias,
+    fluxo.investimentos,
+    fluxo.dividasPagas,
+    fluxo.interempresa,
+    fluxo.reservado,
+  ].every((n) => Math.abs(n) < 0.001);
 
   return (
     <div className="page">
@@ -43,56 +50,41 @@ export function Eu() {
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-        className="min-h-[min(72vh,38rem)]"
       >
-        <div className="flex flex-wrap items-end gap-1 sm:gap-1.5">
-          <p className="brand text-[clamp(5.5rem,22vw,10.5rem)] text-ink">PH</p>
-          <img
-            src="/logo.png?v=3"
-            alt=""
-            width={160}
-            height={160}
-            className="-ml-1 mb-[0.15em] h-[clamp(4.25rem,15vw,7.5rem)] w-auto shrink-0 select-none sm:-ml-1.5"
-            decoding="async"
-          />
-        </div>
-        <div className="mt-5 flex max-w-xl items-center gap-3">
-          <Mark />
-          <span className="sep-line flex-1" />
-        </div>
-        <h1 className="mt-5 max-w-xl font-display text-[1.65rem] font-semibold leading-tight tracking-tight sm:mt-6 sm:text-[2.15rem]">
+        <h1 className="flex items-center gap-3 font-display text-[1.5rem] font-semibold leading-tight tracking-tight sm:text-[1.85rem]">
+          <Mark tone="pine" />
           De quem é este dinheiro?
         </h1>
-        <p className="mt-3 max-w-md text-[0.95rem] leading-relaxed text-ink/60">
-          Pessoal + quatro empresas. O painel consolida. Não mistura.
-        </p>
 
-        <div className="mt-12 grid gap-10 border-t border-ink/15 pt-10 lg:grid-cols-[1.35fr_0.9fr] lg:gap-16">
+        <div className="mt-6 grid gap-10 lg:grid-cols-[1.35fr_0.9fr] lg:gap-16">
           <div>
-            <p className="eyebrow flex items-center gap-2">
-              <Mark tone="pine" /> Dinheiro pessoal
-            </p>
-            <div className="mt-3">
-              <Money n={p.proprio} large />
-            </div>
-            {p.custodia > 0.001 ? (
-              <p className="mt-2 max-w-sm text-[0.78rem] leading-relaxed text-ink/40">
-                Bruto nos bancos {p.dinheiro.toLocaleString("pt-PT")} Kz · custódia{" "}
-                {p.custodia.toLocaleString("pt-PT")} Kz (não é teu)
+            <div className="border border-ink/12 border-t-4 border-t-pine bg-wash px-4 py-5 sm:px-6 sm:py-6">
+              <p className="eyebrow flex items-center gap-2">
+                <Mark tone="pine" /> Dinheiro pessoal
               </p>
-            ) : null}
-            <p className="mt-3 max-w-sm text-sm leading-relaxed text-ink/55">
+              <div className="mt-4">
+                <Money n={p.proprio} large />
+              </div>
+              {p.custodia > 0.001 ? (
+                <p className="mt-3 text-[0.82rem] leading-relaxed text-ink/75">
+                  Bruto nos bancos {p.dinheiro.toLocaleString("pt-PT")} Kz · custódia{" "}
+                  {p.custodia.toLocaleString("pt-PT")} Kz (não é teu)
+                </p>
+              ) : null}
               {u > 1 ? (
-                <>
-                  <span className="text-rust">{u.toLocaleString("pt-PT")} Kz</span> ainda sem função.{" "}
-                  <Link to="/orcamento" className="border-b border-ink/30 pb-px hover:border-ink">
-                    Alocar
-                  </Link>
-                </>
+                <p className="mt-4 text-sm leading-relaxed text-ink">
+                  <span className="num font-semibold text-rust">{u.toLocaleString("pt-PT")} Kz</span> ainda sem bolso.
+                </p>
               ) : (
-                "Tudo com bolso — o que podes gastar está em Decisão."
+                <p className="mt-4 text-sm leading-relaxed text-ink/75">
+                  Tudo com bolso — o que podes gastar está em{" "}
+                  <Link to="/decisao" className="border-b border-ink/30 hover:border-ink">
+                    Decisão
+                  </Link>
+                  .
+                </p>
               )}
-            </p>
+            </div>
           </div>
 
           <div className="lg:border-l lg:border-ink/12 lg:pl-12">
@@ -117,7 +109,7 @@ export function Eu() {
                 );
               })}
               {companies.length === 0 ? (
-                <p className="py-3 text-sm text-ink/45">
+                <p className="py-3 text-sm text-ink/70">
                   Nenhuma empresa visível — usa Gerir nas tabs.
                 </p>
               ) : (
@@ -148,7 +140,7 @@ export function Eu() {
                 <div key={a.id}>
                   <Row label={a.name} n={teu} />
                   {cust > 0 ? (
-                    <p className="mt-0.5 text-[0.65rem] text-ink/35">
+                    <p className="mt-0.5 text-[0.8rem] text-ink/65">
                       + {cust.toLocaleString("pt-PT")} Kz custódia (não é teu)
                     </p>
                   ) : null}
@@ -156,12 +148,17 @@ export function Eu() {
               );
             })}
           </div>
-          <div className="mt-2 grid gap-x-10 gap-y-1 border-t-2 border-ink pt-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-2 grid gap-x-10 gap-y-1 border-t-2 border-ink pt-4 sm:grid-cols-2 lg:grid-cols-3">
             <TotalCell label="Teu (próprio)" mark="pine" n={p.proprio} />
             <TotalCell label="Custódia" mark="soft" n={p.custodia} />
             <TotalCell label="Bruto nos bancos" mark="soft" n={p.dinheiro} />
             <TotalCell label="A receber" mark="pine" n={p.receber} tone="in" />
-            <TotalCell label="Dívida própria" mark="rust" n={p.dividasOwn} tone="out" />
+            <TotalCell
+              label="Dívida própria"
+              mark="rust"
+              n={p.dividasOwn}
+              tone="out"
+            />
             <TotalCell
               label="Posição"
               mark="pine"
@@ -200,9 +197,6 @@ export function Eu() {
                   {id === "cw" && owner > 0 && (
                     <Row label="C/C Emanuel" n={owner} tone="in" />
                   )}
-                  {id === "cw" && (
-                    <Row label="Receita jul (decl.)" n={state.declared.cwRevenueJuly} />
-                  )}
                   {id === "rove" && (
                     <Row label="Receita (decl.)" n={state.declared.roveRevenue} />
                   )}
@@ -233,7 +227,7 @@ export function Eu() {
           <Row label="A receber" n={p.receber} tone="in" />
           <Row label="Dívidas" n={p.dividas} tone="out" />
           <TotalRow label="Total">
-            <Money n={p.liquido} />
+            <Money n={p.liquido} medium />
           </TotalRow>
         </div>
       </Section>
@@ -246,60 +240,27 @@ export function Eu() {
         hint="Movimentos reais do mês — não o salário declarado. Transferências ≠ despesas."
         className="mt-0"
       >
-        <div>
-          <Row label="Entradas reais" n={fluxo.entradas} tone="in" />
-          <Row label="Despesas" n={fluxo.despesas} tone="out" />
-          <Row label="Transferências" n={fluxo.transferencias} />
-          <Row label="Investimentos" n={fluxo.investimentos} />
-          <Row label="Dívidas pagas" n={fluxo.dividasPagas} />
-          <Row label="Interempresa" n={fluxo.interempresa} />
-          <Row label="Reservado (aloc.)" n={fluxo.reservado} />
-          <TotalRow label="Total" mark="pine">
-            <Money n={fluxoSaldo} tone={fluxoSaldo >= 0 ? "in" : "out"} />
-          </TotalRow>
-        </div>
-      </Section>
-
-      <Sep />
-
-      <Section title="Alertas" mark="copper" className="mt-0">
-        <ul className="space-y-0">
-          {alerts.map((a, i) => (
-            <motion.li
-              key={a.id}
-              initial={{ opacity: 0, x: -6 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.04 * i, duration: 0.35 }}
-              className="ledger-row !items-start py-3.5 text-sm leading-relaxed text-ink/75"
-            >
-              <span className="flex min-w-0 flex-1 gap-3">
-                <Mark
-                  tone={
-                    (a.tone === "bad" ? "ink" : a.tone === "warn" ? "copper" : "soft") as MarkTone
-                  }
-                />
-                {a.href ? (
-                  <Link to={a.href} className="hover:text-ink">
-                    {a.text}
-                  </Link>
-                ) : (
-                  a.text
-                )}
-              </span>
-            </motion.li>
-          ))}
-        </ul>
-        <div className="mt-10 flex items-center gap-3 border-t-2 border-ink pt-6">
-          <Mark />
-          <Link
-            to="/decisao"
-            className="font-display text-lg tracking-tight transition-opacity hover:opacity-70"
-          >
-            <span className="border-b border-ink pb-0.5">O que faço com o dinheiro →</span>
-          </Link>
-          <span className="sep-line ml-2 hidden flex-1 sm:block" />
-          <Mark tone="soft" />
-        </div>
+        {fluxoVazio ? (
+          <p className="text-sm text-ink/75">
+            Ainda sem movimentos pessoais em {monthLabel(state.month)}.{" "}
+            <Link to="/movimentos" className="border-b border-ink/30 text-ink hover:border-ink">
+              Registar
+            </Link>
+          </p>
+        ) : (
+          <div>
+            <Row to={`/movimentos?mes=${state.month}&tipo=entradas`} label="Entradas reais" n={fluxo.entradas} tone="in" />
+            <Row to={`/movimentos?mes=${state.month}&tipo=despesas`} label="Despesas" n={fluxo.despesas} tone="out" />
+            <Row to={`/movimentos?mes=${state.month}&tipo=transferencias`} label="Transferências" n={fluxo.transferencias} />
+            <Row to={`/movimentos?mes=${state.month}&tipo=investimentos`} label="Investimentos" n={fluxo.investimentos} />
+            <Row to={`/movimentos?mes=${state.month}&tipo=dividas`} label="Dívidas pagas" n={fluxo.dividasPagas} />
+            <Row label="Interempresa" n={fluxo.interempresa} />
+            <Row label="Reservado (aloc.)" n={fluxo.reservado} />
+            <TotalRow label="Saldo do mês" mark="pine">
+              <Money n={fluxoSaldo} tone={fluxoSaldo >= 0 ? "in" : "out"} medium />
+            </TotalRow>
+          </div>
+        )}
       </Section>
 
       <Sep />
@@ -323,7 +284,7 @@ function Col({
         </h2>
         <Link
           to={meta.path}
-          className="ml-auto shrink-0 text-[0.68rem] uppercase tracking-[0.16em] text-ink/35 hover:text-ink"
+          className="ml-auto shrink-0 text-[0.8rem] text-ink/65 hover:text-ink"
         >
           abrir
         </Link>
@@ -337,14 +298,23 @@ function Row({
   label,
   n,
   tone,
+  to,
 }: {
+  /** Abre o que explica este número. */
+  to?: string;
   label: string;
   n: number;
   tone?: "in" | "out";
 }) {
   return (
     <div className="ledger-row min-w-0">
-      <span className="min-w-0 truncate text-ink/60">{label}</span>
+      {to ? (
+        <Link to={to} className="min-w-0 truncate border-b border-ink/25 text-ink hover:border-ink">
+          {label}
+        </Link>
+      ) : (
+        <span className="min-w-0 truncate text-ink/75">{label}</span>
+      )}
       <span className="shrink-0 whitespace-nowrap">
         <Money n={n} tone={tone} />
       </span>

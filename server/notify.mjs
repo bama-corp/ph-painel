@@ -1,4 +1,5 @@
 /** Notificações PH — ntfy (preferido) + Telegram; digest de tarefas. */
+import { readSession } from "./auth.mjs";
 
 const ENTITY_SHORT = {
   pessoal: "Minhas",
@@ -77,7 +78,7 @@ async function sendTelegram(text) {
 
 /**
  * @param {string} text
- * @param {{ title?: string, priority?: string, tags?: string, click?: string, at?: string }} [meta]
+ * @param {{ title?: string, priority?: string, tags?: string, click?: string, at?: string, id?: string }} [meta]
  */
 async function sendNtfy(text, meta = {}) {
   const topic = (process.env.NTFY_TOPIC || "").trim();
@@ -100,6 +101,8 @@ async function sendNtfy(text, meta = {}) {
     };
     if (click) headers.Click = click;
     if (meta.at) headers.At = meta.at;
+    // Mesmo id = substitui o que estava agendado.
+    if (meta.id) headers["X-Sequence-ID"] = meta.id;
 
     const res = await fetch(`${base}/${encodeURIComponent(topic)}`, {
       method: "POST",
@@ -118,7 +121,7 @@ async function sendNtfy(text, meta = {}) {
 /**
  * Lembrete agendado no ntfy (cabeçalho At). Não cai para o Telegram —
  * senão a mensagem saía já, em vez de à hora da rotina.
- * @param {{ text: string, title?: string, priority?: string, tags?: string, click?: string, at: string }} msg
+ * @param {{ text: string, title?: string, priority?: string, tags?: string, click?: string, at: string, id?: string }} msg
  */
 export async function sendRoutineReminder(msg) {
   return sendNtfy(msg.text, {
@@ -127,7 +130,17 @@ export async function sendRoutineReminder(msg) {
     tags: msg.tags || "alarm_clock",
     click: msg.click,
     at: msg.at,
+    id: msg.id,
   });
+}
+
+/** Retira um lembrete agendado que ainda não saiu. */
+export async function cancelReminder(id) {
+  const topic = (process.env.NTFY_TOPIC || "").trim();
+  if (!topic) return { ok: false };
+  const base = (process.env.NTFY_SERVER || "https://ntfy.sh").replace(/\/$/, "");
+  const res = await fetch(`${base}/${encodeURIComponent(topic)}/${id}`, { method: "DELETE" });
+  return { ok: res.ok };
 }
 
 /** Data local YYYY-MM-DD (não UTC). */
@@ -162,7 +175,7 @@ function isEvent(t) {
   return t && t.bundle === "eventos";
 }
 
-function isoWeekdayFromYmd(ymd) {
+export function isoWeekdayFromYmd(ymd) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
   if (!m) return (new Date().getDay() + 6) % 7;
   const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
@@ -173,7 +186,7 @@ const WEEKDAY_PT = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado",
 const DAY_BLOCK_PT = { manha: "Manhã", tarde: "Tarde", noite: "Noite" };
 const BLOCK_RANK = { manha: 0, tarde: 1, noite: 2 };
 
-function addDaysYmd(ymd, days) {
+export function addDaysYmd(ymd, days) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
   const date = m
     ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
@@ -292,7 +305,7 @@ export function buildTasksDigest(tasks, opts = {}) {
   };
 }
 
-function notifyOffsetMin() {
+export function notifyOffsetMin() {
   const n = Number(process.env.NOTIFY_TZ_OFFSET_MIN ?? 60);
   return Number.isFinite(n) ? Math.max(-12 * 60, Math.min(14 * 60, Math.round(n))) : 60;
 }
@@ -313,70 +326,26 @@ export function zonedStamp(ymd, hhmm, offsetMin = notifyOffsetMin()) {
   return Date.UTC(y, mo - 1, d, hh, mm) - offsetMin * 60 * 1000;
 }
 
-/**
- * Um lembrete ntfy por rotina activa de amanhã que tenha hora.
- * O cron diário corre de manhã e agenda o dia seguinte — cada hora sai uma vez.
- * @param {Array<{ title?: string, weekday?: number, active?: boolean, startsAt?: string, dayBlock?: string, timeboxMin?: number, entityId?: string, sortOrder?: number }>} routines
- * @param {{ now?: Date | string | number, offsetMin?: number }} [opts]
- */
-export function routineReminders(routines, opts = {}) {
-  const offsetMin = Number.isFinite(opts.offsetMin) ? opts.offsetMin : notifyOffsetMin();
-  const now = opts.now instanceof Date ? opts.now : new Date(opts.now ?? Date.now());
-  const today = zonedYmd(now, offsetMin);
-  const tomorrow = addDaysYmd(today, 1);
-  const wd = isoWeekdayFromYmd(tomorrow);
-  const dayName = WEEKDAY_PT[wd] || "Amanhã";
-  const click = (process.env.NOTIFY_CLICK_URL || "").trim() || undefined;
-
-  return (routines || [])
-    .filter(
-      (r) =>
-        r &&
-        r.active !== false &&
-        Number(r.weekday) === wd &&
-        /^\d{2}:\d{2}$/.test(String(r.startsAt || "")),
-    )
-    .sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)))
-    .map((r) => {
-      const atMs = zonedStamp(tomorrow, r.startsAt, offsetMin);
-      return { r, atMs };
-    })
-    .filter(({ atMs }) => atMs > now.getTime() + 60_000)
-    .map(({ r, atMs }) => {
-      const title = String(r.title || "").trim() || "(sem título)";
-      const block = DAY_BLOCK_PT[r.dayBlock] || "";
-      const mins = Number(r.timeboxMin) > 0 ? `${r.timeboxMin}m` : "";
-      const label = entityLabel(r.entityId);
-      const extra = [dayName, r.startsAt, block, mins, label].filter(Boolean).join(" · ");
-      return {
-        text: `${title}\n${extra}`,
-        title: `Rotina · ${r.startsAt}`,
-        priority: "high",
-        tags: "alarm_clock",
-        at: new Date(atMs).toISOString().replace(/\.\d{3}Z$/, "Z"),
-        click,
-      };
-    });
-}
-
-/** Envia os lembretes de amanhã em paralelo. Falhas não apagam o digest. */
-export async function deliverRoutineReminders(routines, opts) {
-  const planned = routineReminders(routines, opts);
-  const results = await Promise.all(
-    planned.map(async (msg) => {
-      const sent = await sendRoutineReminder(msg);
-      return {
-        at: msg.at,
-        title: msg.title,
-        ok: sent.ok,
-        reason: sent.ok ? undefined : sent.reason,
-      };
-    }),
-  );
+/** Lembrete ntfy de uma rotina, à hora dela, no dia `ymd`. */
+export function routineReminderFor(r, ymd, offsetMin = notifyOffsetMin()) {
+  const title = String(r.title || "").trim() || "(sem título)";
+  const mins = Number(r.timeboxMin) > 0 ? `${r.timeboxMin}m` : "";
+  const extra = [
+    WEEKDAY_PT[isoWeekdayFromYmd(ymd)],
+    r.startsAt,
+    DAY_BLOCK_PT[r.dayBlock] || "",
+    mins,
+    entityLabel(r.entityId),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return {
-    planned: planned.length,
-    sent: results.filter((r) => r.ok).length,
-    failed: results.filter((r) => !r.ok).length,
+    text: `${title}\n${extra}`,
+    title: `Rotina · ${r.startsAt}`,
+    priority: "high",
+    tags: "alarm_clock",
+    at: new Date(zonedStamp(ymd, r.startsAt, offsetMin)).toISOString().replace(/\.\d{3}Z$/, "Z"),
+    click: (process.env.NOTIFY_CLICK_URL || "").trim() || undefined,
   };
 }
 
@@ -433,6 +402,9 @@ export function authorizeNotify(req) {
   } catch {
     /* ignore */
   }
+
+  // Quem já entrou no painel pode pedir o envio.
+  if (readSession(req).ok) return { ok: true };
 
   if (!key && !secret && !cronSecret) return { ok: true };
 

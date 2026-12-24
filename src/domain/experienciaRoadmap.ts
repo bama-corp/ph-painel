@@ -12,6 +12,8 @@ import {
   type ExperienceState,
 } from "./experiencia";
 
+import { notifyPrefsSaved } from "./cloudPrefs";
+
 export const EXPERIENCIA_ROADMAP_KEY = "ph-experiencia-roadmap-v1";
 export const EXPERIENCIA_SKILL_ROADMAPS_KEY = "ph-experiencia-skill-roadmaps-v1";
 /** Disparado quando plano/roadmap muda por tarefa concluída (outras vistas devem recarregar). */
@@ -329,9 +331,11 @@ export function savePortfolioRoadmap(
 ): void {
   if (!roadmap) {
     storage.removeItem(EXPERIENCIA_ROADMAP_KEY);
+    notifyPrefsSaved();
     return;
   }
   storage.setItem(EXPERIENCIA_ROADMAP_KEY, JSON.stringify(roadmap));
+  notifyPrefsSaved();
 }
 
 /** Mapa skillId → roadmap individual. */
@@ -358,6 +362,7 @@ export function loadSkillRoadmaps(storage: Storage = localStorage): SkillRoadmap
 
 export function saveSkillRoadmaps(map: SkillRoadmapMap, storage: Storage = localStorage): void {
   storage.setItem(EXPERIENCIA_SKILL_ROADMAPS_KEY, JSON.stringify(map));
+  notifyPrefsSaved();
 }
 
 export function upsertSkillRoadmap(

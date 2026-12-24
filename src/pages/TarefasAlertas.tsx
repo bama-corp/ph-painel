@@ -72,13 +72,14 @@ export function TarefasAlertas() {
           <Mark tone="pine" />
           <h2 className="section-title">Telemóvel · ntfy</h2>
         </div>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink/60">
-          De manhã chegam as tarefas de hoje e a rotina de amanhã. Configuras uma vez no .env e na
+        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink/75">
+          De manhã chegam as tarefas de hoje e a rotina de amanhã. À hora de cada rotina, e 30 minutos
+          antes de cada evento com hora, chega um lembrete. Se mudares a hora, o lembrete acompanha. Configuras uma vez no .env e na
           app.
         </p>
         <ol className="mt-5 max-w-2xl space-y-3 text-sm text-ink/70">
           <li className="flex gap-3 border-b border-ink/[0.07] pb-3">
-            <span className="num shrink-0 w-6 text-ink/35">01</span>
+            <span className="num shrink-0 w-6 text-ink/65">01</span>
             <span>
               Instala a app <span className="font-display text-ink">ntfy</span> (Android / iOS) ou
               abre{" "}
@@ -94,7 +95,7 @@ export function TarefasAlertas() {
             </span>
           </li>
           <li className="flex gap-3 border-b border-ink/[0.07] pb-3">
-            <span className="num shrink-0 w-6 text-ink/35">02</span>
+            <span className="num shrink-0 w-6 text-ink/65">02</span>
             <span>
               Subscreve um tópico <span className="font-medium text-ink">só teu</span> — nome longo
               e difícil de adivinhar (ex.{" "}
@@ -103,7 +104,7 @@ export function TarefasAlertas() {
             </span>
           </li>
           <li className="flex gap-3 border-b border-ink/[0.07] pb-3">
-            <span className="num shrink-0 w-6 text-ink/35">03</span>
+            <span className="num shrink-0 w-6 text-ink/65">03</span>
             <span>
               No ficheiro <span className="num text-ink/80">.env</span> (e na Vercel se estiver
               online):
@@ -112,21 +113,21 @@ export function TarefasAlertas() {
                 NTFY_TOPIC=&quot;o-mesmo-topico&quot;
               </span>
               <br />
-              <span className="num text-[0.8rem] text-ink/45">
+              <span className="num text-[0.8rem] text-ink/70">
                 NTFY_SERVER=&quot;https://ntfy.sh&quot;
               </span>{" "}
               (opcional — é o default)
             </span>
           </li>
           <li className="flex gap-3 border-b border-ink/[0.07] pb-3">
-            <span className="num shrink-0 w-6 text-ink/35">04</span>
+            <span className="num shrink-0 w-6 text-ink/65">04</span>
             <span>
               Reinicia a API (<span className="num text-[0.8rem]">npm run dev:api</span> / deploy) e
               carrega em «Enviar teste» abaixo.
             </span>
           </li>
           <li className="flex gap-3 pb-1">
-            <span className="num shrink-0 w-6 text-ink/35">05</span>
+            <span className="num shrink-0 w-6 text-ink/65">05</span>
             <span>
               Cron diário 07:00: define{" "}
               <span className="num text-[0.8rem] text-ink/80">NOTIFY_SECRET</span> e na Vercel o
@@ -166,15 +167,17 @@ export function TarefasAlertas() {
 
       <Sep />
 
-      <section>
+      <section className={prefs.enabled ? "is-today px-3 py-4 sm:px-4" : ""}>
         <div className="section-head">
-          <Mark tone="copper" />
+          <Mark tone={prefs.enabled ? "live" : "copper"} />
           <h2 className="section-title">Neste dispositivo</h2>
+          {prefs.enabled ? <span className="badge-now ml-2">Activas</span> : null}
         </div>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink/60">
-          Alertas do browser neste aparelho (ex. fim do Pomodoro). Independente do ntfy.
+        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink/75">
+          Alertas do browser neste aparelho: fim do Pomodoro, eventos do calendário (30 min antes e à
+          hora), com o painel aberto. Independente do ntfy.
         </p>
-        <p className="mt-2 text-[0.72rem] uppercase tracking-[0.12em] text-ink/35">
+        <p className="mt-2 text-[0.82rem] text-ink/65">
           Permissão · {perm}
           {prefs.enabled ? " · activas" : ""}
         </p>

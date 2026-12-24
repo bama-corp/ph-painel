@@ -82,14 +82,16 @@ export function FloatingPomodoro() {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      className="fixed z-50 w-[min(17rem,calc(100vw-1.5rem))] cursor-grab touch-none select-none border border-ink/20 bg-wash/95 px-3 py-3 backdrop-blur-sm active:cursor-grabbing"
+      className={`fixed z-50 w-[min(17rem,calc(100vw-1.5rem))] cursor-grab touch-none select-none border border-ink/20 bg-wash px-3 py-3 shadow-lg backdrop-blur-sm active:cursor-grabbing ${
+        running ? "now-live" : ""
+      }`}
       style={{ right: pos.x, bottom: pos.y }}
     >
       <div className="flex items-start justify-between gap-2">
-        <p className="eyebrow text-ink/45">Pomodoro</p>
+        <p className="eyebrow text-ink/70">Pomodoro</p>
         <button
           type="button"
-          className="text-[0.65rem] uppercase tracking-[0.12em] text-ink/40 hover:text-ink"
+          className="text-[0.8rem] text-ink/65 hover:text-ink"
           onClick={() => setFloating(false)}
         >
           Acoplar
@@ -97,13 +99,13 @@ export function FloatingPomodoro() {
       </div>
 
       <p
-        className={`mt-1 font-display text-[1.85rem] tracking-tight tabular-nums ${
-          endPrompt ? "text-copper" : ""
+        className={`mt-1 font-display text-[1.85rem] tracking-tight lining-nums tabular-nums ${
+          endPrompt || running ? "text-live" : ""
         }`}
       >
         {formatPomodoro(left)}
       </p>
-      <p className="mt-0.5 line-clamp-1 text-[0.7rem] text-ink/50">
+      <p className="mt-0.5 line-clamp-1 text-[0.82rem] text-ink/70">
         {endPrompt
           ? `Fim · ${endPrompt.taskTitle}`
           : `${modeLabel} · ${cycleLabel}${task ? ` · ${task.title}` : ""}`}
@@ -111,16 +113,16 @@ export function FloatingPomodoro() {
 
       {endPrompt ? (
         <div className="mt-3 flex flex-wrap gap-1.5">
-          <button type="button" className="btn-solid !min-h-8 px-2 text-[0.65rem]" onClick={endMarkDone}>
+          <button type="button" className="btn-solid !min-h-8 px-2 text-[0.8rem]" onClick={endMarkDone}>
             Feita
           </button>
-          <button type="button" className="btn-ghost !min-h-8 px-2 text-[0.65rem]" onClick={endExtend}>
+          <button type="button" className="btn-ghost !min-h-8 px-2 text-[0.8rem]" onClick={endExtend}>
             +5′
           </button>
-          <button type="button" className="btn-ghost !min-h-8 px-2 text-[0.65rem]" onClick={endToBreak}>
+          <button type="button" className="btn-ghost !min-h-8 px-2 text-[0.8rem]" onClick={endToBreak}>
             Pausar
           </button>
-          <button type="button" className="btn-ghost !min-h-8 px-2 text-[0.65rem]" onClick={endStop}>
+          <button type="button" className="btn-ghost !min-h-8 px-2 text-[0.8rem]" onClick={endStop}>
             Parar
           </button>
         </div>

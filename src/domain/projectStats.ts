@@ -7,7 +7,8 @@ import {
   type Task,
   type TaskStatus,
 } from "./tasks";
-import { todayIso } from "./money";
+import { roundKz, todayIso } from "./money";
+import type { AppState, Movement } from "./types";
 
 export type ProjectStats = {
   total: number;
@@ -20,6 +21,26 @@ export type ProjectStats = {
   byStatus: { status: TaskStatus; label: string; count: number }[];
   focusOpen: number;
 };
+
+/** Dinheiro ligado ao projecto: o que entrou e saiu, e o que está orçamentado por mês. */
+export function projectMoney(
+  state: Pick<AppState, "movements" | "budgetLines">,
+  projectId: string,
+) {
+  const moves = state.movements.filter((m) => m.projectId === projectId);
+  const sum = (kind: Movement["kind"]) =>
+    roundKz(moves.filter((m) => m.kind === kind).reduce((s, m) => s + m.amount, 0));
+  return {
+    moves,
+    entrou: sum("receita"),
+    saiu: sum("despesa"),
+    orcado: roundKz(
+      (state.budgetLines ?? [])
+        .filter((l) => l.active && l.projectId === projectId)
+        .reduce((s, l) => s + l.amount, 0),
+    ),
+  };
+}
 
 export function tasksOfProject(tasks: Task[], projectId: string): Task[] {
   return tasks.filter((t) => t.projectId === projectId);

@@ -10,12 +10,13 @@ import {
   partyOf,
   personalOwnLiquidity,
 } from "../domain/engine";
-import { parseKzInput } from "../domain/money";
+import { formatDatePt, parseKzInput } from "../domain/money";
 import { useStore } from "../domain/store";
 import type { OwnershipClass, Party } from "../domain/types";
 import { Money } from "../ui/Money";
 import { MoveForm } from "../ui/MoveForm";
-import { Mark, PageHeader, Section, TotalRow } from "../ui/Page";
+import { Mark, PageHeader, Section, Stat, TotalRow } from "../ui/Page";
+import { PagedList } from "../ui/Pager";
 import { Select } from "../ui/Select";
 
 const OWN_LABEL: Record<OwnershipClass, string> = {
@@ -84,6 +85,17 @@ export function Contas() {
         O saldo do banco mistura o teu dinheiro com custódia. Em cada conta vês separado: total ·
         custódia · teu. Devolver custódia só reduz a fatia de terceiros — o «teu» mantém-se.
       </PageHeader>
+      <dl className="mt-6 grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
+        <Stat label="Teu" n={teuTotal} mark="pine" note="Próprio, sem custódia." />
+        <Stat label="A receber" n={sumReceber} mark="pine" tone="in" />
+        <Stat
+          label="Dívida própria"
+          n={sumPagarOwn}
+          mark="rust"
+          tone={sumPagarOwn > 0.001 ? "out" : undefined}
+        />
+        <Stat label="Custódia" n={custodia} mark="soft" note="De terceiros — não gastes." />
+      </dl>
       <div className="mt-8">
         <MoveForm defaultEntity="pessoal" />
       </div>
@@ -91,7 +103,7 @@ export function Contas() {
       <Section
         title="Liquidez"
         mark="pine"
-        hint={`Bruto ${liq.toLocaleString("pt-PT")} Kz · custódia ${custodia.toLocaleString("pt-PT")} Kz (não é teu).`}
+        hint={`Bruto ${liq.toLocaleString("pt-PT")} Kz · custódia ${custodia.toLocaleString("pt-PT")} Kz (não é teu). Em «Saldo no extracto» escreve o que o banco mostra: o painel calcula a diferença.`}
       >
         <div className="liq-head">
           <span>Conta</span>
@@ -108,9 +120,12 @@ export function Contas() {
             /** Desativado só quando o teu é menor que a custódia nesta conta. */
             const openingLocked = own < cust;
             return (
-              <li key={a.id} className="liq-item">
+              <li key={a.id} className={`liq-item ${over ? "rail-bad" : ""}`}>
                 <div className="liq-row">
-                  <span className="liq-name">{a.name}</span>
+                  <span className="liq-name">
+                    {a.name}
+                    {over ? <span className="badge-atrasado ml-2 align-middle">Custódia a mais</span> : null}
+                  </span>
                   <span className="liq-cell" data-label="Total">
                     <Money n={total} />
                   </span>
@@ -122,7 +137,7 @@ export function Contas() {
                   </span>
                 </div>
                 <label className="mt-2 flex max-w-xs flex-col gap-1 sm:mt-1.5">
-                  <span className="shrink-0 text-[0.65rem] font-medium uppercase tracking-[0.14em] text-ink/30">
+                  <span className="shrink-0 text-[0.8rem] font-medium text-ink/60">
                     Saldo no extracto (Kz)
                   </span>
                   <input
@@ -160,15 +175,12 @@ export function Contas() {
                       });
                     }}
                   />
-                  <span className="text-[0.65rem] leading-snug text-ink/35">
-                    Escreve o que o banco mostra agora — o painel calcula o delta.
-                  </span>
                 </label>
                 {extractErr[a.id] ? (
-                  <p className="mt-1 text-[0.7rem] text-rust">{extractErr[a.id]}</p>
+                  <p className="mt-1 text-[0.82rem] text-rust">{extractErr[a.id]}</p>
                 ) : null}
                 {over ? (
-                  <p className="mt-1 text-[0.7rem] text-rust">
+                  <p className="mt-1 text-[0.82rem] text-rust">
                     Custódia atribuída a esta conta &gt; saldo — diz onde está cada um em baixo.
                   </p>
                 ) : null}
@@ -179,7 +191,7 @@ export function Contas() {
         <TotalRow label="Teu (próprio)" mark="pine">
           <Money n={teuTotal} />
         </TotalRow>
-        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink/45">
+        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink/70">
           <span>
             Custódia: <Money n={custodia} tone="mute" />
           </span>
@@ -201,7 +213,7 @@ export function Contas() {
             }))}
           />
         </label>
-        <p className="mt-2 text-xs leading-relaxed text-ink/45">
+        <p className="mt-2 text-xs leading-relaxed text-ink/70">
           Nesta conta: total <Money n={cashNaConta} tone="mute" /> · custódia{" "}
           <Money n={custodiaNaConta} tone="mute" /> · teu <Money n={teuNaConta} tone="mute" />.
           Dívida própria sai do «teu». Custódia devolve-se na conta onde está marcada.
@@ -216,7 +228,7 @@ export function Contas() {
             <span className="sep-line ml-2 hidden flex-1 sm:block" />
           </div>
           <AddPartyForm side="receber" onAdd={(draft) => addParty(draft)} />
-          <ul className="mt-4 flex-1 space-y-0">
+          <PagedList className="mt-4 space-y-0" label="Páginas a receber">
             {receber.map((p) => (
               <PartyRow
                 key={p.id}
@@ -229,7 +241,7 @@ export function Contas() {
                 onRemove={() => removeParty(p.id)}
               />
             ))}
-          </ul>
+          </PagedList>
           <TotalRow label="Total" mark="pine" className="mt-auto">
             <Money n={sumReceber} tone="in" />
           </TotalRow>
@@ -237,14 +249,14 @@ export function Contas() {
         <div className="flex flex-col">
           <div className="section-head">
             <Mark tone="rust" />
-            <h2 className="section-title">Dívida própria</h2>
+            <h2 id="divida" className="section-title scroll-mt-8">Dívida própria</h2>
             <span className="sep-line ml-2 hidden flex-1 sm:block" />
           </div>
-          <p className="mt-2 text-xs leading-relaxed text-ink/45">
+          <p className="mt-2 text-xs leading-relaxed text-ink/70">
             O que <em>tu</em> deves. Sai do «teu» da conta seleccionada.
           </p>
           <AddPartyForm side="pagar" onAdd={(draft) => addParty(draft)} />
-          <ul className="mt-4 flex-1 space-y-0">
+          <PagedList className="mt-4 space-y-0" label="Páginas da dívida">
             {dividaPropria.map((p) => (
               <PartyRow
                 key={p.id}
@@ -257,7 +269,7 @@ export function Contas() {
                 onRemove={() => removeParty(p.id)}
               />
             ))}
-          </ul>
+          </PagedList>
           <TotalRow label="Total dívida própria" mark="rust" className="mt-auto">
             <Money n={sumPagarOwn} tone="out" />
           </TotalRow>
@@ -265,6 +277,7 @@ export function Contas() {
       </div>
 
       <Section
+        id="custodia"
         title="Custódia (terceiros)"
         mark="soft"
         className="mt-14"
@@ -276,7 +289,7 @@ export function Contas() {
           onAdd={(draft) => addParty({ ...draft, ownership: "custody" })}
           forceCustody
         />
-        <ul className="mt-4 space-y-0">
+        <PagedList className="mt-4 space-y-0" label="Páginas da custódia">
           {custodiaParties.map((p) => {
             const held = p.heldInAccountId ?? accountId;
             return (
@@ -305,14 +318,40 @@ export function Contas() {
               />
             );
           })}
-        </ul>
+        </PagedList>
         {custodiaParties.length === 0 ? (
-          <p className="mt-4 text-sm text-ink/40">Sem custódia registada.</p>
+          <p className="mt-4 text-sm text-ink/65">Sem custódia registada.</p>
         ) : null}
         <TotalRow label="Total custódia" mark="soft" className="mt-6">
           <Money n={custodia} tone="mute" />
         </TotalRow>
       </Section>
+
+      {state.settledParties?.length ? (
+        <Section title="Saldadas" mark="pine" className="mt-14" hint="Já não contam para nenhum total.">
+          <PagedList className="space-y-0" label="Páginas das saldadas">
+            {state.settledParties.map((x) => (
+              <li
+                key={x.id}
+                className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-ink/[0.07] py-3 text-sm"
+              >
+                <span className="min-w-0">
+                  {x.party.name}
+                  <span className="ml-2 text-[0.8rem] text-ink/65">
+                    {x.party.ownership === "custody"
+                      ? "custódia devolvida"
+                      : x.party.side === "receber"
+                        ? "recebido"
+                        : "dívida paga"}{" "}
+                    · {formatDatePt(x.at)}
+                  </span>
+                </span>
+                <Money n={x.paid} tone="mute" />
+              </li>
+            ))}
+          </PagedList>
+        </Section>
+      ) : null}
     </div>
   );
 }
@@ -360,7 +399,7 @@ function AddPartyForm({
 
   return (
     <form onSubmit={submit} className="mt-5 space-y-3 border border-ink/10 bg-wash/40 p-3">
-      <p className="text-[0.65rem] font-medium uppercase tracking-[0.14em] text-ink/40">
+      <p className="text-[0.8rem] font-medium text-ink/65">
         {forceCustody
           ? "Nova custódia (terceiros)"
           : side === "receber"
@@ -471,26 +510,33 @@ function PartyRow({
     else setErr("");
   }
 
+  const missingHeld =
+    party.ownership === "custody" && value > 0.001 && !party.heldInAccountId;
+  const pendingConfirm = Boolean(party.unknown && value === 0);
+
   return (
-    <li className="border-b border-ink/[0.07] py-3.5 sm:py-3">
+    <li
+      className={`border-b border-ink/[0.07] py-3.5 sm:py-3 ${
+        missingHeld ? "rail-bad" : pendingConfirm ? "rail-warn" : ""
+      }`}
+    >
       <div className="flex flex-col gap-1.5 sm:grid sm:grid-cols-[minmax(0,1fr)_8.5rem] sm:items-baseline sm:gap-x-4">
         <div className="min-w-0">
           <p className="truncate text-sm text-ink/80">
             {party.name}
-            <span className="ml-2 text-[0.65rem] uppercase tracking-[0.12em] text-ink/35">
+            <span className="ml-2 text-[0.8rem] text-ink/65">
               {OWN_LABEL[party.ownership]}
             </span>
-            {party.unknown && value === 0 ? (
-              <span className="ml-2 text-[0.68rem] uppercase tracking-[0.12em] text-copper">
-                por confirmar
-              </span>
+            {pendingConfirm ? <span className="badge-aviso ml-2 align-middle">Confirmar</span> : null}
+            {missingHeld ? (
+              <span className="badge-atrasado ml-2 align-middle">Sem conta</span>
             ) : null}
           </p>
         </div>
         <div className="sm:text-right">
           <Money n={value} />
           {value <= 0.001 && !party.unknown ? (
-            <p className="mt-0.5 text-[0.65rem] uppercase tracking-[0.12em] text-pine">Quitado</p>
+            <p className="mt-0.5 text-[0.8rem] text-pine">Quitado</p>
           ) : null}
           {canEditOpening ? (
             <input
@@ -518,7 +564,7 @@ function PartyRow({
       ) : null}
       {value > 0 ? (
         <div className="mt-2">
-          {actionHint ? <p className="mb-1.5 text-[0.7rem] text-ink/40">{actionHint}</p> : null}
+          {actionHint ? <p className="mb-1.5 text-[0.82rem] text-ink/65">{actionHint}</p> : null}
           <div className="flex flex-wrap items-end gap-2">
             <input
               className="field num m-0 w-full max-w-[9rem] flex-1 py-2 text-base sm:w-28 sm:flex-none sm:py-1 sm:text-sm"
@@ -557,7 +603,7 @@ function PartyRow({
             </button>
             <button
               type="button"
-              className="min-h-11 px-2 text-xs text-ink/40 hover:text-rust sm:min-h-0"
+              className="min-h-11 px-2 text-xs text-ink/65 hover:text-rust sm:min-h-0"
               onClick={runRemove}
             >
               Remover
@@ -566,12 +612,12 @@ function PartyRow({
         </div>
       ) : (
         <div className="mt-2">
-          <p className="mb-1.5 text-[0.7rem] text-ink/40">
+          <p className="mb-1.5 text-[0.82rem] text-ink/65">
             Saldo a zero. O histórico de movimentos mantém-se no Registo.
           </p>
           <button
             type="button"
-            className="min-h-10 text-xs text-ink/45 hover:text-rust sm:min-h-0"
+            className="min-h-10 text-xs text-ink/70 hover:text-rust sm:min-h-0"
             onClick={runRemove}
           >
             Arquivar

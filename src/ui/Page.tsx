@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { EntityTone } from "../domain/labels";
 import { Money } from "./Money";
 
-export type MarkTone = EntityTone | "soft" | "rust";
+export type MarkTone = EntityTone | "soft" | "rust" | "live";
 
 const MARK_CLASS: Record<MarkTone, string> = {
   ink: "mark",
@@ -11,6 +11,7 @@ const MARK_CLASS: Record<MarkTone, string> = {
   moss: "mark mark-moss",
   clay: "mark mark-clay",
   rust: "mark mark-rust",
+  live: "mark mark-live",
   soft: "mark mark-soft",
 };
 
@@ -43,12 +44,8 @@ export function PageHeader({
 }) {
   return (
     <header className="page-head">
-      <div className="mb-4 flex items-center gap-3">
+      <h1 className="flex items-center gap-3 font-display text-[1.5rem] font-semibold leading-tight tracking-tight sm:text-[1.85rem]">
         <Mark tone={mark ?? "ink"} />
-        <span className="sep-line flex-1" />
-        <Mark tone="soft" />
-      </div>
-      <h1 className="font-display text-[1.75rem] font-semibold leading-[1.05] tracking-tight sm:text-[2.65rem]">
         {title}
       </h1>
       {children ? <div className="lede">{children}</div> : null}
@@ -78,7 +75,7 @@ export function Section({
         <h2 className="section-title">{title}</h2>
         <span className="sep-line ml-2 hidden flex-1 sm:block" />
       </div>
-      {hint ? <p className="mt-3 max-w-xl text-sm leading-relaxed text-ink/50">{hint}</p> : null}
+      {hint ? <p className="mt-3 max-w-xl text-sm leading-relaxed text-ink/70">{hint}</p> : null}
       <div className="mt-6">{children}</div>
     </section>
   );
@@ -104,7 +101,7 @@ export function TotalRow({
         <Mark tone={mark} />
         <span className="truncate">{label}</span>
       </span>
-      <span className="shrink-0 whitespace-nowrap font-semibold">{children}</span>
+      <span className="max-w-full shrink-0 whitespace-nowrap font-semibold">{children}</span>
     </div>
   );
 }
@@ -115,22 +112,30 @@ export function Stat({
   n,
   mark = "soft",
   note,
+  live,
+  alert,
+  tone,
 }: {
   label: string;
   n: number;
   mark?: MarkTone;
-  note?: string;
+  note?: ReactNode;
+  live?: boolean;
+  alert?: boolean;
+  tone?: "in" | "out" | "mute" | "plain";
 }) {
   return (
-    <div>
+    <div className={live ? "stat-card is-today" : alert ? "stat-card stat-card-bad" : "stat-card"}>
       <dt className="eyebrow flex items-center gap-2">
-        <Mark tone={mark} />
+        <Mark tone={live ? "live" : alert ? "rust" : mark} />
         {label}
+        {live ? <span className="badge-now">Agora</span> : null}
+        {alert && !live ? <span className="badge-atrasado">Acção</span> : null}
       </dt>
       <dd className="mt-2">
-        <Money n={n} />
+        <Money n={n} tone={tone} medium />
       </dd>
-      {note ? <p className="mt-1.5 text-xs leading-relaxed text-ink/45">{note}</p> : null}
+      {note ? <p className="mt-1.5 text-xs leading-relaxed text-ink/70">{note}</p> : null}
     </div>
   );
 }

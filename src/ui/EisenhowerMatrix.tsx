@@ -6,6 +6,9 @@ import {
   type TaskQuadrant,
 } from "../domain/tasks";
 import { Mark } from "./Page";
+import { PagedList } from "./Pager";
+
+const CELL_SIZE = 5;
 
 const CELLS: {
   q: Exclude<TaskQuadrant, "">;
@@ -51,7 +54,7 @@ export function EisenhowerMatrix({ tasks, onSetQuadrant, onSelect, selectedId }:
         <Mark tone="pine" />
         Matriz Eisenhower
       </p>
-      <p className="mt-2 max-w-xl text-sm text-ink/45">
+      <p className="mt-2 max-w-xl text-sm text-ink/70">
         Arrasta para o quadrante. Urgente × importante.
       </p>
 
@@ -70,9 +73,9 @@ export function EisenhowerMatrix({ tasks, onSetQuadrant, onSelect, selectedId }:
           <p className="eyebrow mb-2 flex items-center gap-2">
             <Mark tone="soft" />
             Por classificar
-            <span className="num text-ink/30">{unset.length}</span>
+            <span className="num text-ink/60">{unset.length}</span>
           </p>
-          <ul className="flex flex-wrap gap-2">
+          <PagedList className="flex flex-wrap gap-2" label="Páginas por classificar">
             {unset.map((t) => (
               <Chip
                 key={t.id}
@@ -82,7 +85,7 @@ export function EisenhowerMatrix({ tasks, onSetQuadrant, onSelect, selectedId }:
                 onSelect={onSelect}
               />
             ))}
-          </ul>
+          </PagedList>
         </div>
       ) : null}
 
@@ -111,10 +114,10 @@ export function EisenhowerMatrix({ tasks, onSetQuadrant, onSelect, selectedId }:
                 <p className="eyebrow flex items-center gap-2">
                   <Mark tone={cell.tone} />
                   {cell.title}
-                  <span className="num text-ink/30">{rows.length}</span>
+                  <span className="num text-ink/60">{rows.length}</span>
                 </p>
-                <p className="mt-1 text-[0.72rem] text-ink/40">{cell.sub}</p>
-                <ul className="mt-3 flex flex-col gap-2">
+                <p className="mt-1 text-[0.82rem] text-ink/65">{cell.sub}</p>
+                <PagedList className="mt-3 flex flex-col gap-2" size={CELL_SIZE} compact label={`Páginas de ${cell.title}`}>
                   {rows.map((t) => (
                     <motion.li key={t.id} layout transition={{ duration: 0.25, ease }}>
                       <Chip
@@ -127,9 +130,9 @@ export function EisenhowerMatrix({ tasks, onSetQuadrant, onSelect, selectedId }:
                     </motion.li>
                   ))}
                   {rows.length === 0 ? (
-                    <li className="py-2 text-sm text-ink/30">Vazio</li>
+                    <li className="py-2 text-sm text-ink/60">Vazio</li>
                   ) : null}
-                </ul>
+                </PagedList>
               </section>
             );
           })}
@@ -163,11 +166,11 @@ function Chip({
       }`}
     >
       <span className="line-clamp-2 leading-snug text-ink/80">
-        {task.focusToday ? <span className="mr-1 text-pine">●</span> : null}
+        {task.focusToday ? <span className="badge-hoje mr-1 align-middle">Hoje</span> : null}
         {task.title}
       </span>
       {showQ && task.quadrant ? (
-        <span className="mt-1 block text-[0.65rem] uppercase tracking-[0.1em] text-ink/35">
+        <span className="mt-1 block text-[0.8rem] text-ink/65">
           {QUADRANT_LABEL[task.quadrant]}
         </span>
       ) : null}

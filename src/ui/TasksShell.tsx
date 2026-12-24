@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useStore } from "../domain/store";
 import {
@@ -12,8 +12,13 @@ import {
   tasksPathFor,
 } from "../domain/tasks";
 import { useTasks } from "../domain/tasksStore";
-import { FloatingPomodoro } from "./FloatingPomodoro";
+import { TasksBrief } from "./TasksBrief";
+import { useEventReminders } from "./useEventReminders";
+import { CalendarAlertStrip } from "./CalendarUpcoming";
+import { isEventTask } from "../domain/tasks";
 import { TarefasAssistenteFab } from "../pages/TarefasAssistente";
+
+const TOOLS_WITH_BRIEF = ["calendario", "rotina", "alertas"];
 
 const TOOL_NAV = [TASK_CALENDAR_NAV, TASK_ROUTINE_NAV, TASK_ALERTS_NAV, TASK_SYSTEM_NAV] as const;
 
@@ -24,9 +29,7 @@ export function TasksShell({ children }: { children?: ReactNode }) {
   const navigate = useNavigate();
   const navRef = useRef<HTMLElement>(null);
   const taskNav = taskNavFor(state);
-  const visibleCompanyLabels = taskNav
-    .filter((l) => l.entityId !== "pessoal")
-    .map((l) => l.label);
+  const seg = pathname.replace(/^\/tarefas\/?/, "").split("/")[0] ?? "";
 
   useEffect(() => {
     const active = navRef.current?.querySelector(".nav-link-active, .app-seg-active");
@@ -47,7 +50,7 @@ export function TasksShell({ children }: { children?: ReactNode }) {
 
   const syncLabel =
     syncStatus === "synced"
-      ? "Neon · sync"
+      ? "Guardado"
       : syncStatus === "saving"
         ? "A gravar…"
         : syncStatus === "loading"
@@ -56,10 +59,13 @@ export function TasksShell({ children }: { children?: ReactNode }) {
             ? "Só local"
             : syncStatus === "offline"
               ? "Offline"
-              : "Erro sync";
+              : "Erro a guardar";
 
   const syncHot =
     syncStatus === "error" || syncStatus === "local" || syncStatus === "offline";
+
+  const calendarEvents = useMemo(() => tasks.filter(isEventTask), [tasks]);
+  useEventReminders(tasks);
 
   return (
     <div className="min-h-screen">
@@ -83,12 +89,20 @@ export function TasksShell({ children }: { children?: ReactNode }) {
               />
             </NavLink>
             <span className="eyebrow mb-1.5">Tarefas</span>
+            <button
+              type="button"
+              title={syncError || "Gravar agora"}
+              onClick={() => void pushNow()}
+              className={`mb-1 ml-auto text-sm ${syncHot ? "text-rust" : "text-ink/75 hover:text-ink"}`}
+            >
+              {syncLabel}
+            </button>
           </div>
 
           {/* Mobile app bar */}
           <div className="flex items-center justify-between gap-3 sm:hidden">
             <div>
-              <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">Tarefas</p>
+              <p className="text-[0.8rem] text-ink/65">Tarefas</p>
               <h1 className="font-display text-[1.45rem] font-semibold tracking-tight text-ink">
                 {taskNav.find((l) =>
                   l.to === "/tarefas" ? pathname === "/tarefas" || pathname === "/tarefas/" : pathname.startsWith(l.to),
@@ -101,8 +115,8 @@ export function TasksShell({ children }: { children?: ReactNode }) {
               type="button"
               title={syncError || "Forçar sync"}
               onClick={() => void pushNow()}
-              className={`min-h-10 shrink-0 text-[0.7rem] tracking-wide ${
-                syncHot ? "text-rust" : "text-ink/40"
+              className={`min-h-10 shrink-0 text-[0.82rem] tracking-wide ${
+                syncHot ? "text-rust" : "text-ink/65"
               }`}
             >
               {syncLabel}
@@ -133,7 +147,7 @@ export function TasksShell({ children }: { children?: ReactNode }) {
                 >
                   {l.label}
                   {n > 0 ? (
-                    <span className="ml-1 num text-[0.65rem] opacity-60">{n}</span>
+                    <span className="ml-1 num text-[0.8rem] opacity-60">{n}</span>
                   ) : null}
                 </NavLink>
               );
@@ -163,25 +177,6 @@ export function TasksShell({ children }: { children?: ReactNode }) {
           </nav>
         </div>
 
-        <div className="mx-auto mt-4 hidden max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 sm:mt-6 sm:flex">
-          <span className="mark hidden sm:inline-block" aria-hidden />
-          <span className="sep-line hidden min-w-[3rem] flex-1 sm:block" />
-          <p className="app-shell-lede text-[0.75rem] leading-snug text-ink/45 sm:text-[0.78rem]">
-            Minhas{visibleCompanyLabels.length ? ` + ${visibleCompanyLabels.join(", ")}` : ""}.
-            BD Neon própria (separada das Finanças).
-          </p>
-          <button
-            type="button"
-            title={syncError || "Forçar gravação na BD de tarefas"}
-            onClick={() => void pushNow()}
-            className={`text-[0.72rem] tracking-wide ${
-              syncHot ? "text-rust" : "text-ink/40 hover:text-ink"
-            }`}
-          >
-            {syncLabel}
-          </button>
-          <span className="mark mark-soft hidden sm:inline-block" aria-hidden />
-        </div>
         {syncError ? (
           <p className="mx-auto mt-2 max-w-7xl text-sm text-rust" role="status">
             Sync: {syncError}
@@ -201,11 +196,21 @@ export function TasksShell({ children }: { children?: ReactNode }) {
         ) : null}
       </header>
 
-      <main className="app-shell-main px-4 pb-32 pt-4 sm:px-12 sm:pb-24 sm:pt-10 lg:px-16">
+      <main className="app-shell-main px-4 pb-32 pt-4 sm:px-12 sm:pb-24 sm:pt-8 lg:px-16">
+        {/* A lista de tarefas põe o seu próprio ponto de situação, por baixo da linha de escrever. */}
+        {TOOLS_WITH_BRIEF.includes(seg) ? (
+          <div className="mx-auto max-w-7xl">
+            <TasksBrief scope="pessoal" />
+          </div>
+        ) : null}
+        {seg !== "calendario" && calendarEvents.length > 0 ? (
+          <div className="mx-auto mb-4 max-w-7xl">
+            <CalendarAlertStrip tasks={calendarEvents} financeState={state} />
+          </div>
+        ) : null}
         {children ?? <Outlet />}
       </main>
 
-      <FloatingPomodoro />
       <TarefasAssistenteFab />
     </div>
   );

@@ -1,6 +1,5 @@
 import { SEED_COMPANIES } from "./companies";
 import type { AppState } from "./types";
-import { SEED_BANK_VAULT } from "./bankVault";
 import { SCHEMA_VERSION } from "./types";
 import { currentMonthIso, todayIso } from "./money";
 
@@ -192,9 +191,6 @@ export function seedState(): AppState {
     removedPartyIds: [],
     hiddenCompanyIds: [],
     companies: SEED_COMPANIES.map((c) => ({ ...c })),
-    bankVault: SEED_BANK_VAULT.map((b) => ({
-      ...b,
-      items: b.items.map((i) => ({ ...i })),
-    })),
+    bankVault: [],
   };
 }

@@ -7,11 +7,13 @@ import {
   type TasksAssistProposal,
   type TasksClarifyOption,
 } from "../domain/tasksAssist";
+import { CHAT_TASKS_KEY, loadChat, saveChat } from "../domain/chatLog";
 import { entityFromTasksPath } from "../domain/tasks";
 import { formatTasksBriefing } from "../domain/tasksJarvis";
 import { useTasks } from "../domain/tasksStore";
 import { AssistRichText } from "../ui/AssistRichText";
 import { Mark } from "../ui/Page";
+import { useAssistantSheet } from "../ui/useAssistantSheet";
 
 type MsgKind = "welcome" | "info" | "proposal" | "clarify" | "status" | "user";
 
@@ -30,6 +32,8 @@ type ChatMsg = {
 
 const WELCOME =
   "Sou o **Auto** — monitorizo a tua execução (pessoal e empresas). Distingo urgência de importância. Nunca crio, fecho ou mudo prazos sem a tua confirmação.";
+
+const WELCOME_MSG: ChatMsg = { id: "welcome", role: "assistant", kind: "welcome", text: WELCOME };
 
 const CHIPS = [
   "Briefing",
@@ -152,16 +156,16 @@ export function TarefasAssistenteFab() {
 
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
-  const [msgs, setMsgs] = useState<ChatMsg[]>([
-    { id: "welcome", role: "assistant", kind: "welcome", text: WELCOME },
-  ]);
+  const [msgs, setMsgs] = useState<ChatMsg[]>(() => loadChat(CHAT_TASKS_KEY, WELCOME_MSG));
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    // Só a lista rola; scrollIntoView também empurrava a página no telemóvel.
+    const list = bottomRef.current?.parentElement;
+    list?.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
   }, [msgs, open]);
 
   useEffect(() => {
@@ -174,33 +178,11 @@ export function TarefasAssistenteFab() {
     });
   }, [open, syncStatus, tasks]);
 
-  /** Mobile: altura do sheet = visualViewport (teclado). */
-  useEffect(() => {
-    if (!open) return;
-    const el = wrapRef.current;
-    const vv = window.visualViewport;
-    if (!el || !vv) return;
+  useAssistantSheet(wrapRef, open);
 
-    function sync() {
-      if (!el || !vv) return;
-      const top = Math.max(0, vv.offsetTop);
-      const h = Math.max(240, vv.height);
-      el.style.setProperty("--assistente-vv-top", `${top}px`);
-      el.style.setProperty("--assistente-vvh", `${h}px`);
-    }
-
-    sync();
-    vv.addEventListener("resize", sync);
-    vv.addEventListener("scroll", sync);
-    window.addEventListener("resize", sync);
-    return () => {
-      vv.removeEventListener("resize", sync);
-      vv.removeEventListener("scroll", sync);
-      window.removeEventListener("resize", sync);
-      el.style.removeProperty("--assistente-vv-top");
-      el.style.removeProperty("--assistente-vvh");
-    };
-  }, [open]);
+  const talked = msgs.some((m) => m.role === "user");
+  // O briefing refaz-se ao abrir: só se guarda quando já houve conversa.
+  useEffect(() => saveChat(CHAT_TASKS_KEY, talked ? msgs : []), [msgs, talked]);
 
   useEffect(() => {
     if (!open) return;
@@ -480,11 +462,22 @@ export function TarefasAssistenteFab() {
                 <p className="font-display text-[1.1rem] font-semibold tracking-tight text-ink sm:text-[1.05rem]">
                   Auto · Execução
                 </p>
-                <p className="text-[0.65rem] text-ink/40">JARVIS de tarefas · tu confirmas</p>
+                <p className="flex flex-wrap items-center gap-x-3 text-[0.8rem] text-ink/65">
+                  <span>Responde por regras, sem IA · tu confirmas</span>
+                  {talked ? (
+                    <button
+                      type="button"
+                      className="underline underline-offset-4 hover:text-ink"
+                      onClick={() => setMsgs([WELCOME_MSG, infoReply(formatTasksBriefing(tasks))])}
+                    >
+                      Limpar conversa
+                    </button>
+                  ) : null}
+                </p>
               </div>
               <button
                 type="button"
-                className="flex h-10 w-10 shrink-0 items-center justify-center text-ink/35 transition-colors hover:text-ink sm:h-auto sm:w-auto"
+                className="flex h-10 w-10 shrink-0 items-center justify-center text-ink/65 transition-colors hover:text-ink sm:h-auto sm:w-auto"
                 aria-label="Fechar"
                 onClick={() => setOpen(false)}
               >
@@ -508,7 +501,7 @@ export function TarefasAssistenteFab() {
               ))}
               {onlyWelcome ? (
                 <div className="pt-1">
-                  <p className="mb-2 text-[0.65rem] uppercase tracking-[0.14em] text-ink/35">
+                  <p className="mb-2 text-[0.8rem] text-ink/65">
                     Atalhos
                   </p>
                   <ChipRow onPick={send} onFill={fillComposer} disabled={pending} />
@@ -556,7 +549,7 @@ export function TarefasAssistenteFab() {
         type="button"
         className={`pointer-events-auto flex h-14 w-14 items-center justify-center border border-ink/20 text-ink transition-colors hover:border-ink hover:bg-wash sm:h-12 sm:w-12 ${
           open ? "hidden sm:flex" : ""
-        }`}
+        } ${pending ? "now-live" : ""}`}
         style={{ background: "rgb(var(--paper))" }}
         aria-label={open ? "Fechar assistente" : "Abrir assistente de tarefas"}
         aria-expanded={open}
@@ -625,17 +618,17 @@ function MessageBubble({
     return (
       <div className="flex justify-start">
         <div className="w-full max-w-[98%] border border-ink/15 px-3.5 py-3">
-          <p className="eyebrow mb-2 flex items-center gap-1.5 text-[0.6rem]">
+          <p className="eyebrow mb-2 flex items-center gap-1.5 text-[0.74rem]">
             <Mark tone="copper" />
             {label}
           </p>
           {msg.title ? (
-            <p className="mb-2 text-[0.75rem] leading-snug text-ink/50">{msg.title}</p>
+            <p className="mb-2 text-[0.84rem] leading-snug text-ink/70">{msg.title}</p>
           ) : null}
           <p className="font-display text-[1rem] font-semibold tracking-tight text-ink">
             {msg.proposal.summary}
           </p>
-          <div className="mt-1.5 text-[0.78rem] leading-relaxed text-ink/55">
+          <div className="mt-1.5 text-[0.86rem] leading-relaxed text-ink/75">
             {msg.proposal.detail.includes("## ") ? (
               <AssistRichText text={msg.proposal.detail} />
             ) : (
@@ -643,9 +636,9 @@ function MessageBubble({
             )}
           </div>
           {msg.failReason ? (
-            <p className="mt-2 text-[0.72rem] leading-snug text-rust">{msg.failReason}</p>
+            <p className="mt-2 text-[0.82rem] leading-snug text-rust">{msg.failReason}</p>
           ) : null}
-          <p className="mt-3 text-[0.7rem] text-ink/40">Aplicar nas tarefas?</p>
+          <p className="mt-3 text-[0.82rem] text-ink/65">Aplicar nas tarefas?</p>
           <div className="mt-2.5 flex flex-wrap gap-2">
             <button
               type="button"
@@ -671,7 +664,7 @@ function MessageBubble({
     return (
       <div className="flex justify-start">
         <div className="w-full max-w-[98%] border border-ink/15 px-3.5 py-3">
-          <p className="eyebrow mb-2 flex items-center gap-1.5 text-[0.6rem]">
+          <p className="eyebrow mb-2 flex items-center gap-1.5 text-[0.74rem]">
             <Mark tone="copper" />
             Clarificar
           </p>
@@ -689,7 +682,7 @@ function MessageBubble({
             ))}
             <button
               type="button"
-              className="btn-ghost min-h-11 py-2.5 text-sm text-ink/45 sm:min-h-0 sm:py-1.5 sm:text-xs"
+              className="btn-ghost min-h-11 py-2.5 text-sm text-ink/70 sm:min-h-0 sm:py-1.5 sm:text-xs"
               onClick={onSkip}
             >
               Ignorar
@@ -704,7 +697,7 @@ function MessageBubble({
     return (
       <div className="flex justify-start">
         <div className="max-w-[98%]">
-          <p className="eyebrow mb-2 flex items-center gap-1.5 text-[0.6rem]">
+          <p className="eyebrow mb-2 flex items-center gap-1.5 text-[0.74rem]">
             <Mark tone={markTone} />
             {label}
           </p>
@@ -728,7 +721,7 @@ function MessageBubble({
   return (
     <div className="flex justify-start">
       <div className="max-w-[92%]">
-        <p className="eyebrow mb-1.5 flex items-center gap-1.5 text-[0.6rem]">
+        <p className="eyebrow mb-1.5 flex items-center gap-1.5 text-[0.74rem]">
           <Mark tone={markTone} />
           {label}
         </p>

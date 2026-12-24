@@ -10,32 +10,20 @@ import {
 } from "react";
 import type { Task } from "./tasks";
 import { showDeviceNotification } from "./deviceNotify";
+import {
+  breakAfter,
+  EXTEND_SEC,
+  loadPomodoro,
+  POMODORO_CYCLES,
+  savePomodoro,
+  secondsLeft,
+  workSeconds,
+  type PomodoroEndPrompt,
+  type PomodoroMode,
+} from "./pomodoro";
 import { useTasks } from "./tasksStore";
 
-const DEFAULT_WORK = 25 * 60;
-const SHORT_BREAK = 5 * 60;
-const LONG_BREAK = 15 * 60;
-const EXTEND_SEC = 5 * 60;
-export const POMODORO_CYCLES = 4;
-
-export type PomodoroMode = "work" | "break" | "long";
-
-/** Prompt de fecho disciplinado no fim do trabalho (timeboxing). */
-export type PomodoroEndPrompt = {
-  taskId: string | null;
-  taskTitle: string;
-};
-
-function workSeconds(task: Task | null | undefined) {
-  if (task?.timeboxMin && task.timeboxMin > 0) return task.timeboxMin * 60;
-  return DEFAULT_WORK;
-}
-
-export function formatPomodoro(sec: number) {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
+export { formatPomodoro, POMODORO_CYCLES } from "./pomodoro";
 
 /** Beep curto (Web Audio) — sem ficheiro externo. */
 export function playPomodoroChime() {
@@ -93,131 +81,117 @@ const Ctx = createContext<PomodoroApi | null>(null);
 
 export function PomodoroProvider({ children }: { children: ReactNode }) {
   const { tasks, update } = useTasks();
-  const [floating, setFloating] = useState(false);
-  const [mode, setMode] = useState<PomodoroMode>("work");
-  const [left, setLeft] = useState(DEFAULT_WORK);
-  const [running, setRunning] = useState(false);
-  const [cycles, setCycles] = useState(0);
-  const [taskId, setTaskId] = useState<string | null>(null);
-  const [endPrompt, setEndPrompt] = useState<PomodoroEndPrompt | null>(null);
+  const [saved] = useState(() => loadPomodoro());
+  const [floating, setFloating] = useState(saved.floating);
+  const [mode, setMode] = useState<PomodoroMode>(saved.mode);
+  /** Hora a que acaba; `null` = parado. O tempo que falta sai sempre daqui. */
+  const [endAt, setEndAt] = useState<number | null>(saved.endAt);
+  const [left, setLeft] = useState(saved.left);
+  const [cycles, setCycles] = useState(saved.cycles);
+  const [taskId, setTaskId] = useState<string | null>(saved.taskId);
+  const [endPrompt, setEndPrompt] = useState<PomodoroEndPrompt | null>(saved.endPrompt);
+  const running = endAt !== null;
 
   const task = useMemo(
     () => (taskId ? (tasks.find((t) => t.id === taskId) ?? null) : null),
     [tasks, taskId],
   );
-
-  const tick = useRef<ReturnType<typeof setInterval> | null>(null);
-  const modeRef = useRef(mode);
   const taskRef = useRef(task);
-  const cyclesRef = useRef(0);
-  modeRef.current = mode;
   taskRef.current = task;
-  cyclesRef.current = cycles;
 
+  // `left` muda a cada segundo; só interessa guardá-lo quando está parado.
+  const stoppedLeft = running ? 0 : left;
   useEffect(() => {
+    savePomodoro({ floating, mode, endAt, left: stoppedLeft, cycles, taskId, endPrompt });
+  }, [floating, mode, endAt, stoppedLeft, cycles, taskId, endPrompt]);
+
+  // Outra tarefa (ou outra duração): o relógio parado passa a mostrar o tempo dela.
+  const taskKey = `${taskId ?? ""}:${task?.timeboxMin ?? 0}`;
+  const lastTaskKey = useRef(taskKey);
+  useEffect(() => {
+    if (lastTaskKey.current === taskKey) return;
+    lastTaskKey.current = taskKey;
     if (running || endPrompt) return;
     setMode("work");
-    setLeft(workSeconds(task));
-  }, [task?.id, task?.timeboxMin, running, task, endPrompt]);
+    setLeft(workSeconds(taskRef.current));
+  }, [taskKey, running, endPrompt]);
 
-  const enterBreak = useCallback(() => {
-    const nextCycles = cyclesRef.current + 1;
-    cyclesRef.current = nextCycles;
-    setCycles(nextCycles);
-    if (nextCycles % POMODORO_CYCLES === 0) {
-      setMode("long");
-      setLeft(LONG_BREAK);
-    } else {
-      setMode("break");
-      setLeft(SHORT_BREAK);
-    }
+  const begin = useCallback((nextMode: PomodoroMode, seconds: number) => {
     setEndPrompt(null);
+    setMode(nextMode);
+    setLeft(seconds);
+    setEndAt(Date.now() + seconds * 1000);
+  }, []);
+
+  const stopAt = useCallback((nextMode: PomodoroMode, seconds: number) => {
+    setEndPrompt(null);
+    setEndAt(null);
+    setMode(nextMode);
+    setLeft(seconds);
   }, []);
 
   useEffect(() => {
-    if (!running) {
-      if (tick.current) clearInterval(tick.current);
-      tick.current = null;
-      return;
+    if (endAt === null) return;
+    const id = window.setInterval(check, 500);
+    document.addEventListener("visibilitychange", check);
+    let over = false;
+    function check() {
+      if (over || endAt === null) return;
+      const n = secondsLeft(endAt, Date.now());
+      setLeft(n);
+      if (n > 0) return;
+      over = true;
+      setEndAt(null);
+      playPomodoroChime();
+      const t = taskRef.current;
+      if (mode === "work") {
+        showDeviceNotification(
+          "Timebox acabou",
+          t?.title ? `${t.title} — parar / +5′ / feita` : "Parar / +5′ / feita",
+        );
+        setEndPrompt({ taskId: t?.id ?? null, taskTitle: t?.title ?? "Sessão" });
+        return;
+      }
+      showDeviceNotification("Pausa acabou", t?.title ? `De volta a ${t.title}` : "De volta ao trabalho");
+      setMode("work");
+      setLeft(workSeconds(t));
     }
-    tick.current = setInterval(() => {
-      setLeft((n) => {
-        if (n > 1) return n - 1;
-        setRunning(false);
-        playPomodoroChime();
-        if (modeRef.current === "work") {
-          const t = taskRef.current;
-          showDeviceNotification(
-            "Timebox acabou",
-            t?.title ? `${t.title} — parar / +5′ / feita` : "Parar / +5′ / feita",
-          );
-          setEndPrompt({
-            taskId: t?.id ?? null,
-            taskTitle: t?.title ?? "Sessão",
-          });
-          return 0;
-        }
-        setMode("work");
-        return workSeconds(taskRef.current);
-      });
-    }, 1000);
+    check();
     return () => {
-      if (tick.current) clearInterval(tick.current);
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", check);
     };
-  }, [running]);
+  }, [endAt, mode]);
 
   const reset = useCallback(() => {
-    setRunning(false);
-    setEndPrompt(null);
-    setMode((m) => {
-      if (m === "long") {
-        setLeft(LONG_BREAK);
-        return m;
-      }
-      if (m === "break") {
-        setLeft(SHORT_BREAK);
-        return m;
-      }
-      setLeft(workSeconds(taskRef.current));
-      return m;
-    });
-  }, []);
+    stopAt(mode, mode === "work" ? workSeconds(taskRef.current) : breakAfter(cycles).seconds);
+  }, [cycles, mode, stopAt]);
 
-  const startWork = useCallback(() => {
-    setRunning(false);
-    setEndPrompt(null);
-    setMode("work");
-    setLeft(workSeconds(taskRef.current));
-  }, []);
+  const startWork = useCallback(() => stopAt("work", workSeconds(taskRef.current)), [stopAt]);
 
   const toggleRunning = useCallback(() => {
     if (endPrompt) return;
-    setRunning((r) => !r);
-  }, [endPrompt]);
+    if (endAt !== null) {
+      setLeft(secondsLeft(endAt, Date.now()));
+      setEndAt(null);
+    } else {
+      begin(mode, left || workSeconds(taskRef.current));
+    }
+  }, [begin, endAt, endPrompt, left, mode]);
 
-  const endStop = useCallback(() => {
-    setEndPrompt(null);
-    setRunning(false);
-    setMode("work");
-    setLeft(workSeconds(taskRef.current));
-  }, []);
-
-  const endExtend = useCallback(() => {
-    setEndPrompt(null);
-    setMode("work");
-    setLeft(EXTEND_SEC);
-    setRunning(true);
-  }, []);
+  const endExtend = useCallback(() => begin("work", EXTEND_SEC), [begin]);
 
   const endToBreak = useCallback(() => {
-    enterBreak();
-  }, [enterBreak]);
+    const next = breakAfter(cycles + 1);
+    setCycles(cycles + 1);
+    begin(next.mode, next.seconds);
+  }, [begin, cycles]);
 
   const endMarkDone = useCallback(() => {
     const id = endPrompt?.taskId ?? taskRef.current?.id;
     if (id) update(id, { status: "feita", focusToday: false });
-    enterBreak();
-  }, [endPrompt?.taskId, enterBreak, update]);
+    endToBreak();
+  }, [endPrompt?.taskId, endToBreak, update]);
 
   const modeLabel =
     mode === "work" ? "Trabalho" : mode === "long" ? "Pausa longa" : "Pausa";
@@ -239,7 +213,7 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
       toggleRunning,
       reset,
       startWork,
-      endStop,
+      endStop: startWork,
       endExtend,
       endMarkDone,
       endToBreak,
@@ -258,7 +232,6 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
       toggleRunning,
       reset,
       startWork,
-      endStop,
       endExtend,
       endMarkDone,
       endToBreak,

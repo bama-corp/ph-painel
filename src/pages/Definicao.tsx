@@ -9,7 +9,10 @@ import {
   SPLIT_METHODS,
   splitMethodById,
 } from "../domain/definicaoRules";
+import { notifyPrefsSaved, onPrefsArrived } from "../domain/cloudPrefs";
 import { useStore } from "../domain/store";
+import type { BudgetRules } from "../domain/types";
+import { useConfirm } from "../ui/ConfirmDialog";
 import { Mark, PageHeader, Section, Sep } from "../ui/Page";
 
 type Tab = "regras" | "metodos" | "checklist";
@@ -24,7 +27,23 @@ function loadChecklist(): Record<string, boolean> {
   }
 }
 
+const BUCKET_LABEL: [keyof BudgetRules, string][] = [
+  ["obrigacoes", "Obrigações"],
+  ["despesas", "Despesas"],
+  ["reserva", "Reserva"],
+  ["investimento", "Investimento"],
+  ["lazer", "Lazer"],
+];
+
+/** «Reserva 10% → 20%», só com o que muda. */
+function rulesDiff(from: BudgetRules, to: BudgetRules): string {
+  return BUCKET_LABEL.filter(([k]) => from[k] !== to[k])
+    .map(([k, label]) => `${label} ${from[k]}% → ${to[k]}%`)
+    .join(" · ");
+}
+
 export function Definicao() {
+  const confirm = useConfirm();
   const { state, setBudgetMethod } = useStore();
   const [tab, setTab] = useState<Tab>("regras");
   const [sectionId, setSectionId] = useState(DEFINICAO_SECTIONS[0]?.id ?? "entrada");
@@ -33,14 +52,30 @@ export function Definicao() {
 
   useEffect(() => {
     localStorage.setItem(CHECKLIST_STORAGE_KEY, JSON.stringify(checks));
+    notifyPrefsSaved();
   }, [checks]);
+
+  useEffect(() => onPrefsArrived(() => setChecks(loadChecklist())), []);
 
   const section = DEFINICAO_SECTIONS.find((s) => s.id === sectionId) ?? DEFINICAO_SECTIONS[0];
   const done = DEFINICAO_CHECKLIST.filter((c) => checks[c.id]).length;
   const activeId = state.budgetMethodId ?? CUSTOM_BUDGET_METHOD_ID;
   const activeMethod = splitMethodById(activeId);
+  const firstCheck = DEFINICAO_CHECKLIST.find((c) => !checks[c.id])?.id;
 
-  function onSelectMethod(id: string) {
+  async function onSelectMethod(id: string) {
+    const method = splitMethodById(id);
+    const diff = method ? rulesDiff(state.rules, method.rules) : "";
+    const yes = await confirm({
+      eyebrow: "Método de divisão",
+      title: `Usar «${method?.name ?? id}»?`,
+      body: diff
+        ? `${diff}. O dinheiro que já está nos bolsos não se mexe.`
+        : "As percentagens ficam iguais às de agora.",
+      confirmLabel: "Usar este",
+      danger: false,
+    });
+    if (!yes) return;
     const r = setBudgetMethod(id);
     if (!r.ok) {
       setMsg(r.reason);
@@ -77,7 +112,7 @@ export function Definicao() {
             className={`page-tab ${
               tab === id
                 ? "border-b-2 border-ink font-medium text-ink"
-                : "text-ink/45 hover:text-ink"
+                : "text-ink/70 hover:text-ink"
             }`}
           >
             {label}
@@ -96,7 +131,7 @@ export function Definicao() {
                 className={
                   sectionId === s.id
                     ? "btn-ghost border-ink/25 bg-wash/80 text-ink"
-                    : "btn-ghost text-ink/50"
+                    : "btn-ghost text-ink/70"
                 }
               >
                 {s.title}
@@ -112,7 +147,7 @@ export function Definicao() {
                     <Mark tone="soft" />
                     {r.title}
                   </p>
-                  <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink/60">{r.body}</p>
+                  <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink/75">{r.body}</p>
                 </li>
               ))}
             </ul>
@@ -138,39 +173,39 @@ export function Definicao() {
                 return (
                   <li
                     key={m.id}
-                    className="border-b border-ink/[0.07] py-5 first:pt-0 last:border-0"
+                    className={`border-b border-ink/[0.07] py-5 first:pt-0 last:border-0 ${
+                      selected ? "rail-info !border-l-pine" : ""
+                    }`}
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-3">
                       <p className="font-display text-lg font-semibold tracking-tight">
                         {m.name}
-                        {selected ? (
-                          <span className="ml-2 text-sm font-normal text-pine">· activo</span>
-                        ) : null}
+                        {selected ? <span className="badge-hoje ml-2 align-middle">Em uso</span> : null}
                       </p>
                       <button
                         type="button"
-                        className={selected ? "btn-ghost text-ink/40" : "btn-solid"}
+                        className={selected ? "btn-ghost text-ink/65" : "btn-solid"}
                         disabled={selected}
-                        onClick={() => onSelectMethod(m.id)}
+                        onClick={() => void onSelectMethod(m.id)}
                       >
                         {selected ? "Em uso" : "Usar este"}
                       </button>
                     </div>
-                    <dl className="mt-3 grid gap-2 text-sm text-ink/60 sm:grid-cols-3">
+                    <dl className="mt-3 grid gap-2 text-sm text-ink/75 sm:grid-cols-3">
                       <div>
-                        <dt className="eyebrow text-ink/40">Necessidades</dt>
+                        <dt className="eyebrow text-ink/65">Necessidades</dt>
                         <dd className="mt-1">{m.needs}</dd>
                       </div>
                       <div>
-                        <dt className="eyebrow text-ink/40">Lazer / estilo</dt>
+                        <dt className="eyebrow text-ink/65">Lazer / estilo</dt>
                         <dd className="mt-1">{m.wants}</dd>
                       </div>
                       <div>
-                        <dt className="eyebrow text-ink/40">Futuro</dt>
+                        <dt className="eyebrow text-ink/65">Futuro</dt>
                         <dd className="mt-1">{m.future}</dd>
                       </div>
                     </dl>
-                    <p className="mt-3 text-xs text-ink/40">
+                    <p className="mt-3 text-xs text-ink/65">
                       Obrigações {m.rules.obrigacoes}% · despesas {m.rules.despesas}% · reserva{" "}
                       {m.rules.reserva}% · investimento {m.rules.investimento}% · lazer {m.rules.lazer}%
                     </p>
@@ -188,7 +223,7 @@ export function Definicao() {
               {ACCUMULATION_METHODS.map((r) => (
                 <li key={r.id} className="border-b border-ink/[0.07] py-5 first:pt-0 last:border-0">
                   <p className="font-display text-lg font-semibold tracking-tight">{r.title}</p>
-                  <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink/60">{r.body}</p>
+                  <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink/75">{r.body}</p>
                 </li>
               ))}
             </ul>
@@ -205,7 +240,12 @@ export function Definicao() {
         >
           <ul className="space-y-0">
             {DEFINICAO_CHECKLIST.map((c) => (
-              <li key={c.id} className="border-b border-ink/[0.07] py-3.5 last:border-0">
+              <li
+                key={c.id}
+                className={`border-b border-ink/[0.07] py-3.5 last:border-0 ${
+                  c.id === firstCheck ? "is-today px-4" : ""
+                }`}
+              >
                 <label className="flex cursor-pointer items-start gap-3 text-sm leading-relaxed text-ink/75">
                   <input
                     type="checkbox"
@@ -215,13 +255,18 @@ export function Definicao() {
                       setChecks((prev) => ({ ...prev, [c.id]: e.target.checked }))
                     }
                   />
-                  <span className={checks[c.id] ? "text-ink/40 line-through" : ""}>{c.label}</span>
+                  <span className={checks[c.id] ? "text-ink/65 line-through" : ""}>
+                    {c.id === firstCheck ? (
+                      <span className="badge-now mr-2 align-middle">A seguir</span>
+                    ) : null}
+                    {c.label}
+                  </span>
                 </label>
               </li>
             ))}
           </ul>
-          <p className="mt-6 text-xs leading-relaxed text-ink/40">
-            O checklist fica neste browser. Os bolsos e o dinheiro continuam no Orçamento e no Registo.
+          <p className="mt-6 text-xs leading-relaxed text-ink/65">
+            O checklist acompanha-te em todos os aparelhos. Os bolsos e o dinheiro continuam no Orçamento e no Registo.
           </p>
         </Section>
       )}

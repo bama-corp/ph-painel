@@ -11,6 +11,7 @@ export default {
         moss: "rgb(var(--moss) / <alpha-value>)",
         rust: "rgb(var(--rust) / <alpha-value>)",
         copper: "rgb(var(--copper) / <alpha-value>)",
+        live: "rgb(var(--live) / <alpha-value>)",
         rule: "rgb(var(--rule) / <alpha-value>)",
         wash: "rgb(var(--wash) / <alpha-value>)",
       },

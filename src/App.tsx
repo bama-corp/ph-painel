@@ -10,11 +10,15 @@ import { RoutinesProvider } from "./domain/routinesStore";
 import { StoreProvider } from "./domain/store";
 import { TasksProvider } from "./domain/tasksStore";
 import { ConfirmProvider } from "./ui/ConfirmDialog";
+import { SyncNotice } from "./ui/SyncNotice";
+import { UndoProvider } from "./ui/Undo";
+import { FloatingPomodoro } from "./ui/FloatingPomodoro";
 import { MobileBottomNav } from "./ui/MobileBottomNav";
 import { RequireAuth } from "./ui/RequireAuth";
 import { Hub } from "./pages/Hub";
 import { Experiencia } from "./pages/Experiencia";
 import { ExperienciaBiblioteca } from "./pages/ExperienciaBiblioteca";
+import { ExperienciaLicoes } from "./pages/ExperienciaLicoes";
 import { Projectos } from "./pages/Projectos";
 import { Login } from "./pages/Login";
 import { Tarefas } from "./pages/Tarefas";
@@ -48,20 +52,14 @@ function FinanceLayout() {
 function WorkProviders({ children }: { children: ReactNode }) {
   return (
     <TasksProvider>
-      <ProjectsProvider>
-        <ExperienciaProvider>{children}</ExperienciaProvider>
-      </ProjectsProvider>
+      <RoutinesProvider>
+        <PomodoroProvider>
+          <ProjectsProvider>
+            <ExperienciaProvider>{children}</ExperienciaProvider>
+          </ProjectsProvider>
+        </PomodoroProvider>
+      </RoutinesProvider>
     </TasksProvider>
-  );
-}
-
-function TasksLayout() {
-  return (
-    <RoutinesProvider>
-      <PomodoroProvider>
-        <TasksShell />
-      </PomodoroProvider>
-    </RoutinesProvider>
   );
 }
 
@@ -69,13 +67,15 @@ function ProtectedApp() {
   return (
     <RequireAuth>
       <ConfirmProvider>
+        <UndoProvider>
         <StoreProvider>
           <WorkProviders>
             <div className="app-frame">
+              <SyncNotice />
               <Routes>
                 <Route path="/" element={<Hub />} />
 
-                <Route path="/tarefas" element={<TasksLayout />}>
+                <Route path="/tarefas" element={<TasksShell />}>
                   <Route index element={<Tarefas />} />
                   <Route path="calendario" element={<TarefasCalendario />} />
                   <Route path="rotina" element={<TarefasRotina />} />
@@ -91,6 +91,7 @@ function ProtectedApp() {
                   <Route index element={<Experiencia />} />
                   <Route path="roadmap" element={<Experiencia />} />
                   <Route path="biblioteca" element={<ExperienciaBiblioteca />} />
+                  <Route path="licoes" element={<ExperienciaLicoes />} />
                   <Route path="arquivo" element={<Experiencia />} />
                 </Route>
 
@@ -116,10 +117,12 @@ function ProtectedApp() {
 
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
+              <FloatingPomodoro />
               <MobileBottomNav />
             </div>
           </WorkProviders>
         </StoreProvider>
+        </UndoProvider>
       </ConfirmProvider>
     </RequireAuth>
   );

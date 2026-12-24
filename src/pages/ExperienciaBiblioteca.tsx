@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   CATALOG_KIND_LABEL,
@@ -6,7 +6,6 @@ import {
   type CatalogKind,
 } from "../domain/roadmapShCatalog";
 import {
-  CATALOG_PAGE_SIZE,
   fetchExperienciaCatalog,
   fetchExperienciaRoadmapDetail,
   syncExperienciaCatalog,
@@ -26,7 +25,12 @@ import {
 } from "../domain/projects";
 import { useProjects } from "../domain/projectsStore";
 import { formatDatePt } from "../domain/money";
+import { pageCount } from "../domain/pager";
+import { ExperienciaMetrics } from "../ui/ExperienciaMetrics";
 import { PageHeader, Section } from "../ui/Page";
+import { Pager } from "../ui/Pager";
+
+const ITEMS_PER_PAGE = 12;
 
 type FilterKind = "" | CatalogKind;
 
@@ -57,7 +61,7 @@ export function ExperienciaBiblioteca() {
   const [counts, setCounts] = useState({ roadmap: 0, project: 0, guide: 0, total: 0 });
   const [syncedAt, setSyncedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState(1);
   const [syncing, setSyncing] = useState(false);
   const [creatingId, setCreatingId] = useState<string | null>(null);
   const [err, setErr] = useState("");
@@ -66,6 +70,7 @@ export function ExperienciaBiblioteca() {
   const [topics, setTopics] = useState<{ id: string; label: string }[]>([]);
   const [msg, setMsg] = useState("");
   const [reloadToken, setReloadToken] = useState(0);
+  const topRef = useRef<HTMLUListElement>(null);
 
   const existingSlugs = useMemo(() => {
     const set = new Set<string>();
@@ -84,9 +89,13 @@ export function ExperienciaBiblioteca() {
   }, [projects]);
 
   useEffect(() => {
-    const t = setTimeout(() => setQDebounced(q.trim()), 280);
+    if (q.trim() === qDebounced) return;
+    const t = setTimeout(() => {
+      setQDebounced(q.trim());
+      setPage(1);
+    }, 280);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q, qDebounced]);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,8 +105,8 @@ export function ExperienciaBiblioteca() {
       const r = await fetchExperienciaCatalog({
         kind: kind || undefined,
         q: qDebounced || undefined,
-        limit: CATALOG_PAGE_SIZE,
-        offset: 0,
+        limit: ITEMS_PER_PAGE,
+        offset: (page - 1) * ITEMS_PER_PAGE,
       });
       if (cancelled) return;
       setLoading(false);
@@ -115,31 +124,17 @@ export function ExperienciaBiblioteca() {
     return () => {
       cancelled = true;
     };
-  }, [kind, qDebounced, reloadToken]);
+  }, [kind, qDebounced, page, reloadToken]);
 
-  async function onLoadMore() {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    setErr("");
-    const r = await fetchExperienciaCatalog({
-      kind: kind || undefined,
-      q: qDebounced || undefined,
-      limit: CATALOG_PAGE_SIZE,
-      offset: items.length,
-    });
-    setLoadingMore(false);
-    if (!r.ok) {
-      setErr(r.reason);
-      return;
+  // Com pesquisa, o servidor não diz o total: só se sabe se há mais uma página.
+  const total = qDebounced ? 0 : kind ? (counts[kind] ?? 0) : counts.total;
+  const pages = Math.max(pageCount(total, ITEMS_PER_PAGE), page + (hasMore ? 1 : 0));
+
+  function onPage(next: number) {
+    setPage(next);
+    if ((topRef.current?.getBoundingClientRect().top ?? 0) < 0) {
+      topRef.current?.scrollIntoView({ block: "start" });
     }
-    setItems((prev) => {
-      const seen = new Set(prev.map((i) => `${i.kind}:${i.id}`));
-      const extra = r.items.filter((i) => !seen.has(`${i.kind}:${i.id}`));
-      return [...prev, ...extra];
-    });
-    setHasMore(r.hasMore);
-    setCounts(r.counts);
-    setSyncedAt(r.syncedAt ?? null);
   }
 
   async function onSyncCatalog() {
@@ -153,6 +148,7 @@ export function ExperienciaBiblioteca() {
     }
     setCounts(r.counts);
     setSyncedAt(r.syncedAt);
+    setPage(1);
     setReloadToken((n) => n + 1);
   }
 
@@ -274,31 +270,21 @@ export function ExperienciaBiblioteca() {
         marco para o 2 e plano inicial.
       </PageHeader>
 
-      <dl className="mt-10 grid gap-6 border-y border-ink/12 py-6 sm:grid-cols-4">
-        <div>
-          <dt className="eyebrow">Total</dt>
-          <dd className="mt-1 font-display text-2xl font-semibold">{counts.total}</dd>
-        </div>
-        <div>
-          <dt className="eyebrow">Roadmaps</dt>
-          <dd className="mt-1 font-display text-2xl font-semibold">{counts.roadmap}</dd>
-        </div>
-        <div>
-          <dt className="eyebrow">Projects</dt>
-          <dd className="mt-1 font-display text-2xl font-semibold">{counts.project}</dd>
-        </div>
-        <div>
-          <dt className="eyebrow">Guides</dt>
-          <dd className="mt-1 font-display text-2xl font-semibold">{counts.guide}</dd>
-        </div>
-      </dl>
+      <ExperienciaMetrics
+        items={[
+          { label: "Total", value: counts.total },
+          { label: "Roadmaps", value: counts.roadmap },
+          { label: "Projects", value: counts.project },
+          { label: "Guides", value: counts.guide },
+        ]}
+      />
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[0.72rem] text-ink/40">
+        <p className="text-[0.82rem] text-ink/65">
           Fonte PH · última sync {formatSyncedAt(syncedAt)}
         </p>
         <button
           type="button"
-          className="btn-ghost text-xs uppercase tracking-[0.12em]"
+          className="btn-ghost text-xs"
           disabled={syncing || loading}
           onClick={() => void onSyncCatalog()}
         >
@@ -318,9 +304,12 @@ export function ExperienciaBiblioteca() {
                 className={`app-seg sm:min-h-9 sm:rounded-none sm:px-3 sm:text-xs ${
                   kind === f.value
                     ? "app-seg-active sm:border sm:border-moss sm:bg-transparent sm:text-moss"
-                    : "sm:border sm:border-ink/15 sm:bg-transparent sm:text-ink/45"
+                    : "sm:border sm:border-ink/15 sm:bg-transparent sm:text-ink/70"
                 }`}
-                onClick={() => setKind(f.value)}
+                onClick={() => {
+                  setKind(f.value);
+                  setPage(1);
+                }}
               >
                 {f.label}
               </button>
@@ -336,16 +325,16 @@ export function ExperienciaBiblioteca() {
             />
           </label>
         </div>
-        {msg ? <p className="mt-2 text-sm text-ink/55">{msg}</p> : null}
+        {msg ? <p className="mt-2 text-sm text-ink/75">{msg}</p> : null}
         {err ? <p className="mt-2 text-sm text-rust">{err}</p> : null}
       </Section>
 
       {loading && items.length === 0 ? (
-        <p className="mt-10 text-sm text-ink/45">A carregar catálogo…</p>
+        <p className="mt-10 text-sm text-ink/70">A carregar catálogo…</p>
       ) : items.length === 0 ? (
-        <p className="mt-10 text-sm text-ink/45">Nenhum resultado.</p>
+        <p className="mt-10 text-sm text-ink/70">Nenhum resultado.</p>
       ) : (
-        <ul className={`mt-10 space-y-0 ${loading ? "opacity-60" : ""}`}>
+        <ul ref={topRef} className={`xp-skill-list mt-10 scroll-mt-6 ${loading ? "opacity-60" : ""}`}>
           {items.map((item) => {
             const busySkill = creatingId === `skill-${item.kind}-${item.id}`;
             const busyProj = creatingId === `proj-${item.kind}-${item.id}`;
@@ -353,17 +342,18 @@ export function ExperienciaBiblioteca() {
             const already = existingSlugs.has(item.id);
             const alreadyProj = existingProjectSlugs.has(item.id);
             return (
-              <li key={`${item.kind}-${item.id}`} className="border-b border-ink/[0.08] py-6">
+              <li key={`${item.kind}-${item.id}`} className="list-none">
+                <article className="xp-catalog-card">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <p className="text-[0.65rem] uppercase tracking-[0.14em] text-ink/40">
+                    <p className="text-[0.8rem] text-ink/65">
                       {CATALOG_KIND_LABEL[item.kind]}
                       {already ? " · já na Experiência" : ""}
                       {alreadyProj ? " · já em Projectos" : ""}
                     </p>
                     <h3 className="mt-1 font-display text-lg font-semibold text-ink">{item.title}</h3>
                     {item.description ? (
-                      <p className="mt-1.5 text-sm text-ink/55 line-clamp-3">{item.description}</p>
+                      <p className="mt-1.5 text-sm text-ink/75 line-clamp-3">{item.description}</p>
                     ) : null}
                   </div>
                   <div className="flex flex-wrap gap-3">
@@ -371,14 +361,14 @@ export function ExperienciaBiblioteca() {
                       href={item.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-xs uppercase tracking-[0.12em] text-ink/35 hover:text-ink"
+                      className="text-xs text-ink/65 hover:text-ink"
                     >
                       Origem roadmap.sh
                     </a>
                     {item.kind === "roadmap" ? (
                       <button
                         type="button"
-                        className="text-xs uppercase tracking-[0.12em] text-ink/40 hover:text-ink"
+                        className="text-xs text-ink/65 hover:text-ink"
                         onClick={() => void toggleRoadmapTopics(item)}
                       >
                         {openId === item.id ? "Ocultar tópicos" : "Ver tópicos"}
@@ -386,7 +376,7 @@ export function ExperienciaBiblioteca() {
                     ) : null}
                     <button
                       type="button"
-                      className="text-xs uppercase tracking-[0.12em] text-moss hover:text-ink disabled:opacity-40"
+                      className="text-xs text-moss hover:text-ink disabled:opacity-40"
                       disabled={busy}
                       onClick={() => void useAsSkill(item)}
                     >
@@ -394,7 +384,7 @@ export function ExperienciaBiblioteca() {
                     </button>
                     <button
                       type="button"
-                      className="text-xs uppercase tracking-[0.12em] text-copper hover:text-ink disabled:opacity-40"
+                      className="text-xs text-copper hover:text-ink disabled:opacity-40"
                       disabled={busy}
                       onClick={() => void useAsProject(item)}
                     >
@@ -407,17 +397,17 @@ export function ExperienciaBiblioteca() {
                   </div>
                 </div>
                 {openId === item.id ? (
-                  <div className="mt-4 border border-ink/10 px-3 py-3">
+                  <div className="xp-panel">
                     {topicsLoading ? (
-                      <p className="text-sm text-ink/45">A carregar tópicos…</p>
+                      <p className="text-sm text-ink/70">A carregar tópicos…</p>
                     ) : topics.length === 0 ? (
-                      <p className="text-sm text-ink/45">Sem tópicos neste roadmap.</p>
+                      <p className="text-sm text-ink/70">Sem tópicos neste roadmap.</p>
                     ) : (
                       <ul className="columns-1 gap-x-8 sm:columns-2">
                         {topics.map((t) => (
                           <li
                             key={t.id}
-                            className="mb-1.5 break-inside-avoid text-[0.78rem] text-ink/60"
+                            className="mb-1.5 break-inside-avoid text-[0.86rem] text-ink/75"
                           >
                             {t.label}
                           </li>
@@ -426,23 +416,21 @@ export function ExperienciaBiblioteca() {
                     )}
                   </div>
                 ) : null}
+                </article>
               </li>
             );
           })}
         </ul>
       )}
-      {hasMore && items.length > 0 ? (
-        <div className="mt-8 flex justify-center">
-          <button
-            type="button"
-            className="btn-ghost text-sm uppercase tracking-[0.12em]"
-            disabled={loadingMore || loading}
-            onClick={() => void onLoadMore()}
-          >
-            {loadingMore ? "A carregar…" : "Mostrar mais"}
-          </button>
-        </div>
-      ) : null}
+      <Pager
+        page={page}
+        pages={pages}
+        total={total || undefined}
+        size={ITEMS_PER_PAGE}
+        disabled={loading}
+        label="Páginas do catálogo"
+        onPage={onPage}
+      />
     </>
   );
 }

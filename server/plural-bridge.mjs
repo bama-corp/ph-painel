@@ -248,6 +248,15 @@ export async function syncPluralIntoNeon(hook = {}) {
 
   const sql = getSql();
   await ensureSchema(sql);
+  // Se o painel gravar a meio, volta a ler em vez de passar por cima.
+  for (let i = 0; i < 4; i++) {
+    const r = await applyPluralOnce(sql, pulled, hook);
+    if (r) return r;
+  }
+  return { ok: false, reason: "O painel está a gravar ao mesmo tempo. Tenta outra vez.", status: 409 };
+}
+
+async function applyPluralOnce(sql, pulled, hook) {
   const row = await getSnapshot(sql);
   const base = row?.payload;
   if (!base?.accounts) {
@@ -284,7 +293,8 @@ export async function syncPluralIntoNeon(hook = {}) {
   }
 
   const schemaVersion = Number(state.schemaVersion ?? row.schema_version ?? 4);
-  const saved = await putSnapshot(sql, state, schemaVersion);
+  const saved = await putSnapshot(sql, state, schemaVersion, "default", row.updated_at);
+  if (!saved) return null;
   return {
     ok: true,
     clients: state.roveClients?.length ?? 0,

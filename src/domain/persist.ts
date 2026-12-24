@@ -1,4 +1,4 @@
-import { applyBankVaultNipFix, normalizeBankVault } from "./bankVault";
+import { normalizeBankVault } from "./bankVault";
 import { normalizeCompanies } from "./companies";
 import { applyDeallocateAll, partyOf, postLiquidityAdjustment, snapEntityLiveTotal } from "./engine";
 import {
@@ -263,11 +263,6 @@ export function migrate(state: AppState): AppState {
     budgetLines: migrateBudgetLines(state),
     roveClients: state.roveClients ?? seed.roveClients,
   };
-
-  // v33 — NIPs do cofre corrigidos.
-  if (fromVersion < 33) {
-    next = { ...next, bankVault: applyBankVaultNipFix(next.bankVault) };
-  }
 
   // v16 — bolsos a zero para realocar com os saldos novos.
   if (fromVersion < 16) {
