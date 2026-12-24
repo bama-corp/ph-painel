@@ -3,6 +3,7 @@ import { createProject } from "./projects";
 import {
   distributePhaseDueDates,
   distributeTaskDueDates,
+  structurePreviewRows,
   structureTimeline,
   structureToPlan,
 } from "./projectStructure";
@@ -68,5 +69,23 @@ describe("structureToPlan", () => {
   it("tarefas na mesma fase curta podem fechar no fim da fase", () => {
     const dues = distributeTaskDueDates("2026-01-05", "2026-01-05", 2);
     expect(dues).toEqual(["2026-01-05", "2026-01-05"]);
+  });
+
+  it("pré-visualização alinha fases e tarefas", () => {
+    const p = createProject({ name: "Delta", due: "2026-02-01" });
+    const rows = structurePreviewRows(
+      p,
+      {
+        phases: [
+          { title: "Fase A", tasks: ["T1"] },
+          { title: "Fase B", tasks: ["T2", "T3"] },
+        ],
+      },
+      "substituir",
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.tasks.map((t) => t.title)).toEqual(["T1"]);
+    expect(rows[1]?.tasks).toHaveLength(2);
+    expect(rows[0]?.phase.due).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });

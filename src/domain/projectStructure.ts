@@ -262,3 +262,36 @@ export function structureToPlan(
 
   return { phases, taskDrafts };
 }
+
+export type StructurePreviewRow = {
+  phase: ProjectPhase;
+  description?: string;
+  tasks: { title: string; due: string }[];
+};
+
+/** Fases + tarefas como ficariam ao aplicar (com prazos estimados). */
+export function structurePreviewRows(
+  project: Project,
+  structure: GeneratedStructure,
+  mode: StructureMode = "substituir",
+): StructurePreviewRow[] {
+  const plan = structureToPlan(project, structure, mode);
+  const n = structure.phases.length;
+  const slices =
+    mode === "acrescentar" && project.phases.length > 0
+      ? plan.phases.slice(-n)
+      : plan.phases.slice(0, n);
+
+  const byPhase = new Map<string, { title: string; due: string }[]>();
+  for (const d of plan.taskDrafts) {
+    const pid = d.phaseId ?? "";
+    if (!byPhase.has(pid)) byPhase.set(pid, []);
+    byPhase.get(pid)!.push({ title: d.title, due: d.due ?? "" });
+  }
+
+  return slices.map((phase, i) => ({
+    phase,
+    description: structure.phases[i]?.description?.trim() || undefined,
+    tasks: byPhase.get(phase.id) ?? [],
+  }));
+}
