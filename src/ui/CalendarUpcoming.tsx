@@ -21,7 +21,7 @@ type Props = {
   className?: string;
 };
 
-export function CalendarAlertStrip({ tasks, financeState, onSelect, className = "" }: Props) {
+export function CalendarAlertStrip({ tasks, onSelect, className = "" }: Props) {
   const now = useNow();
   const alerts = useMemo(() => activeEventAlerts(tasks, now.getTime()), [tasks, now]);
   if (alerts.length === 0) return null;

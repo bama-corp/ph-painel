@@ -346,7 +346,15 @@ function ProjectCard({ project, tasks }: { project: Project; tasks: Task[] }) {
 
 function ProjectoDetalhe({ id }: { id: string }) {
   const { projects, update, remove } = useProjects();
-  const { tasks, add, update: updateTask, setStatus, setQuadrant, toggleFocusToday } = useTasks();
+  const {
+    tasks,
+    add,
+    update: updateTask,
+    setStatus,
+    setQuadrant,
+    toggleFocusToday,
+    remove: removeTask,
+  } = useTasks();
   const { state: xpState } = useExperiencia();
   const { state: financeState } = useStore();
   const entityOptions = useMemo(() => entityOptionsFor(financeState), [financeState]);
@@ -431,17 +439,33 @@ function ProjectoDetalhe({ id }: { id: string }) {
   }
 
   async function onDelete() {
+    const n = mine.length;
     const ok = await confirm({
       eyebrow: "Projecto",
       title: "Apagar este projecto?",
-      body: `«${project?.name ?? ""}» sai da lista. As tarefas ficam, sem projecto.`,
-      confirmLabel: "Apagar",
+      body:
+        n > 0
+          ? `«${project?.name ?? ""}» e as ${n} tarefa${n === 1 ? "" : "s"} ligadas saem do PH (Projectos e Minhas).`
+          : `«${project?.name ?? ""}» sai da lista.`,
+      confirmLabel: "Apagar tudo",
       danger: true,
     });
     if (!ok || !project) return;
-    for (const t of mine) updateTask(t.id, { projectId: "" });
     remove(project.id);
     navigate(backTo);
+  }
+
+  async function onRemoveTask(t: Task) {
+    const ok = await confirm({
+      eyebrow: "Tarefa",
+      title: "Apagar esta tarefa?",
+      body: `«${t.title}» deixa de existir em Projectos e em Minhas.`,
+      confirmLabel: "Apagar",
+      danger: true,
+    });
+    if (!ok) return;
+    removeTask(t.id);
+    setSelectedId((cur) => (cur === t.id ? undefined : cur));
   }
 
   function advance(t: Task) {
@@ -723,7 +747,7 @@ function ProjectoDetalhe({ id }: { id: string }) {
           onSelect={setSelectedId}
           onAdvance={advance}
           onToggleDone={(t) => setStatus(t.id, t.status === "feita" ? "para_fazer" : "feita")}
-          onDetach={(t) => updateTask(t.id, { projectId: "" })}
+          onRemove={onRemoveTask}
           onDue={(t, due) => updateTask(t.id, { due })}
           onQuadrant={(t, q) => setQuadrant(t.id, q)}
           onToggleFocus={onToggleFocus}
@@ -733,7 +757,7 @@ function ProjectoDetalhe({ id }: { id: string }) {
         <KanbanView
           items={mine}
           onSetStatus={(t, status) => setStatus(t.id, status)}
-          onDetach={(t) => updateTask(t.id, { projectId: "" })}
+          onRemove={onRemoveTask}
         />
       ) : (
         <EisenhowerMatrix
@@ -991,7 +1015,7 @@ function TaskListView({
   onSelect,
   onAdvance,
   onToggleDone,
-  onDetach,
+  onRemove,
   onDue,
   onQuadrant,
   onToggleFocus,
@@ -1003,7 +1027,7 @@ function TaskListView({
   onSelect: (id: string) => void;
   onAdvance: (t: Task) => void;
   onToggleDone: (t: Task) => void;
-  onDetach: (t: Task) => void;
+  onRemove: (t: Task) => void;
   onDue: (t: Task, due: string) => void;
   onQuadrant: (t: Task, q: TaskQuadrant) => void;
   onToggleFocus: (t: Task) => void;
@@ -1093,8 +1117,8 @@ function TaskListView({
                 <button type="button" onClick={() => onToggleDone(t)} className="text-ink/70 hover:text-ink">
                   {done ? "Reabrir" : "Feito"}
                 </button>
-                <button type="button" onClick={() => onDetach(t)} className="text-ink/65 hover:text-ink">
-                  Tirar
+                <button type="button" onClick={() => onRemove(t)} className="text-ink/65 hover:text-rust">
+                  Apagar
                 </button>
               </span>
             </div>
@@ -1117,11 +1141,11 @@ function TaskListView({
 function KanbanView({
   items,
   onSetStatus,
-  onDetach,
+  onRemove,
 }: {
   items: Task[];
   onSetStatus: (t: Task, status: TaskStatus) => void;
-  onDetach: (t: Task) => void;
+  onRemove: (t: Task) => void;
 }) {
   const cols = KANBAN_COLUMNS.filter(
     (s) => s === "para_fazer" || s === "planejar" || s === "executar" || s === "revisar" || s === "feita",
@@ -1153,8 +1177,8 @@ function KanbanView({
                         → {STATUS_LABEL[NEXT_STATUS[t.status]!]}
                       </button>
                     ) : null}
-                    <button type="button" className="text-ink/60 hover:text-ink" onClick={() => onDetach(t)}>
-                      Tirar
+                    <button type="button" className="text-ink/60 hover:text-rust" onClick={() => onRemove(t)}>
+                      Apagar
                     </button>
                   </div>
                 </li>

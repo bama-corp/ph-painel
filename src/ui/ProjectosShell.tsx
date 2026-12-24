@@ -12,6 +12,7 @@ import { longDatePt, projectsBrief } from "../domain/briefing";
 import { useStore } from "../domain/store";
 import { useTasks } from "../domain/tasksStore";
 import { Briefing, useNow } from "./Briefing";
+import { ProjectosAssistenteFab } from "../pages/ProjectosAssistente";
 
 export function ProjectosShell({ children }: { children?: ReactNode }) {
   const { projects, syncStatus, syncError, pushNow } = useProjects();
@@ -191,6 +192,8 @@ export function ProjectosShell({ children }: { children?: ReactNode }) {
           {children ?? <Outlet />}
         </div>
       </main>
+
+      <ProjectosAssistenteFab />
     </div>
   );
 }

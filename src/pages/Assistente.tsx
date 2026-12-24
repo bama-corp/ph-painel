@@ -463,7 +463,7 @@ export function AssistenteFab() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <p className="font-display text-[1.1rem] font-semibold tracking-tight text-ink sm:text-[1.05rem]">
-                    Auto
+                    Auto · Finanças
                   </p>
                   <label className="flex items-center gap-2 text-[0.8rem] text-ink/65">
                     <span className="">Data</span>

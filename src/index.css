@@ -2251,7 +2251,9 @@ a {
   }
 
   /* Hub Tarefas: sobe o FAB para não colidir com o Pomodoro (só quando fechado) */
-  .assistente-fab-wrap.assistente-fab-tarefas:not(.is-open) {
+  .assistente-fab-wrap.assistente-fab-tarefas:not(.is-open),
+  .assistente-fab-wrap.assistente-fab-projectos:not(.is-open),
+  .assistente-fab-wrap.assistente-fab-experiencia:not(.is-open) {
     bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
   }
 
@@ -2261,7 +2263,9 @@ a {
       right: 2rem;
     }
 
-    .assistente-fab-wrap.assistente-fab-tarefas:not(.is-open) {
+    .assistente-fab-wrap.assistente-fab-tarefas:not(.is-open),
+    .assistente-fab-wrap.assistente-fab-projectos:not(.is-open),
+    .assistente-fab-wrap.assistente-fab-experiencia:not(.is-open) {
       bottom: 6.5rem;
     }
   }
@@ -2379,7 +2383,9 @@ a {
       right: calc(0.85rem + env(safe-area-inset-right, 0px));
     }
 
-    .assistente-fab-wrap.assistente-fab-tarefas:not(.is-open) {
+    .assistente-fab-wrap.assistente-fab-tarefas:not(.is-open),
+    .assistente-fab-wrap.assistente-fab-projectos:not(.is-open),
+    .assistente-fab-wrap.assistente-fab-experiencia:not(.is-open) {
       bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
     }
 
@@ -2526,9 +2532,11 @@ a {
     bottom: calc(0.75rem + var(--app-bottom-nav)) !important;
   }
 
-  .assistente-fab-wrap.assistente-fab-tarefas:not(.is-open) {
-    bottom: calc(5.1rem + var(--app-bottom-nav)) !important;
-  }
+    .assistente-fab-wrap.assistente-fab-tarefas:not(.is-open),
+    .assistente-fab-wrap.assistente-fab-projectos:not(.is-open),
+    .assistente-fab-wrap.assistente-fab-experiencia:not(.is-open) {
+      bottom: calc(5.1rem + var(--app-bottom-nav)) !important;
+    }
 
   /* Hub: tipografia e listas tipo app */
   .hub-app {

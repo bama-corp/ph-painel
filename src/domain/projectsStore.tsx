@@ -29,6 +29,7 @@ import {
   pushRemoteProject,
   pushRemoteProjects,
 } from "./projectsRemote";
+import { notifyProjectRemoved } from "./projectTasksBridge";
 
 type ProjectDraft = {
   name: string;
@@ -307,6 +308,7 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
     (id) => {
       persistLocal(projectsRef.current.filter((p) => p.id !== id));
       markPendingDelete(id);
+      notifyProjectRemoved(id);
       scheduleFlush();
     },
     [markPendingDelete, persistLocal, scheduleFlush],

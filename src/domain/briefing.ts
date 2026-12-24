@@ -65,6 +65,25 @@ export type Brief = {
   waiting: number;
 };
 
+/** Texto para o assistente do módulo (markdown leve). */
+export function formatBriefMarkdown(brief: Brief): string {
+  const parts: string[] = [];
+  if (brief.lead) {
+    parts.push(`## ${brief.lead.headline}`);
+    if (brief.lead.detail) parts.push(brief.lead.detail);
+  } else {
+    parts.push(`## ${brief.calm.headline}`);
+    if (brief.calm.detail) parts.push(brief.calm.detail);
+  }
+  if (brief.also.length > 0) {
+    parts.push("### Também à espera");
+    for (const i of brief.also.slice(0, 6)) {
+      parts.push(`- **${i.short}** — ${i.headline}`);
+    }
+  }
+  return parts.join("\n\n");
+}
+
 const RANK: Record<BriefTone, number> = { live: 0, bad: 1, warn: 2, info: 3, ok: 4 };
 
 function sortByTone(items: BriefItem[]): BriefItem[] {

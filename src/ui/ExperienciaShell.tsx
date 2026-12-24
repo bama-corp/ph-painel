@@ -4,6 +4,7 @@ import { activeSkills, archivedSkills, isStaleSkill } from "../domain/experienci
 import { useExperiencia } from "../domain/experienciaStore";
 import { experienceBrief, longDatePt } from "../domain/briefing";
 import { Briefing, useNow } from "./Briefing";
+import { ExperienciaAssistenteFab } from "../pages/ExperienciaAssistente";
 
 export const EXPERIENCIA_NAV = [
   { to: "/experiencia", label: "Skills", end: true },
@@ -157,6 +158,8 @@ export function ExperienciaShell({ children }: { children?: ReactNode }) {
           {children ?? <Outlet />}
         </div>
       </main>
+
+      <ExperienciaAssistenteFab />
     </div>
   );
 }

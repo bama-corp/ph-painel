@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { notifyExperienceTaskDone } from "./experienciaBridge";
+import { setProjectRemovedListener } from "./projectTasksBridge";
 import type { EntityId } from "./types";
 import {
   createTask,
@@ -527,6 +528,25 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     },
     [markPendingDelete, persistLocal, scheduleFlush],
   );
+
+  const removeForProject = useCallback(
+    (projectId: string) => {
+      const pid = projectId.trim();
+      if (!pid) return;
+      const victims = tasksRef.current.filter((t) => t.projectId === pid);
+      if (victims.length === 0) return;
+      const ids = victims.map((t) => t.id);
+      persistLocal(tasksRef.current.filter((t) => t.projectId !== pid));
+      queueDeletes(ids);
+      scheduleFlush();
+    },
+    [persistLocal, queueDeletes, scheduleFlush],
+  );
+
+  useEffect(() => {
+    setProjectRemovedListener(removeForProject);
+    return () => setProjectRemovedListener(null);
+  }, [removeForProject]);
 
   const value = useMemo(
     () => ({

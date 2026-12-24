@@ -2,6 +2,8 @@
 
 export const CHAT_FINANCE_KEY = "ph-auto-conversa-v1";
 export const CHAT_TASKS_KEY = "ph-auto-tarefas-conversa-v1";
+export const CHAT_PROJECTS_KEY = "ph-auto-projectos-conversa-v1";
+export const CHAT_EXPERIENCIA_KEY = "ph-auto-experiencia-conversa-v1";
 const KEEP = 60;
 
 type Msg = {

@@ -372,7 +372,6 @@ export function buildDailyPlan(tasks: Task[], d = new Date()): DayPlan {
 
   const overflow = pool.filter((t) => !selected.includes(t)).slice(0, 5);
   const focusIds = new Set(selected.slice(0, MAX_FOCUS_TODAY).map((t) => t.id));
-  const selectedIds = new Set(selected.map((t) => t.id));
 
   const patches: DayPlanPatch[] = [];
   for (const t of open) {
@@ -396,7 +395,8 @@ export function buildDailyPlan(tasks: Task[], d = new Date()): DayPlan {
   });
 
   const lines = selected.map((t, i) => {
-    const block = DAY_BLOCK_LABEL[assignBlock(i, selected.length)];
+    const bl = assignBlock(i, selected.length);
+    const block = bl === "manha" || bl === "tarde" || bl === "noite" ? DAY_BLOCK_LABEL[bl] : "—";
     const star = focusIds.has(t.id) ? " ★" : "";
     return `· **${block}** — ${t.title}${star} (${ent(t.entityId)} · ${effortMin(t)} min)`;
   });
