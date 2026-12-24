@@ -19,7 +19,8 @@ Chave local inalterada: `ph-projectos-v1`. API: `/api/projects` (Neon `TASKS_DAT
 
 ## Gerar estrutura
 
-- `POST /api/projects/:id/estrutura` — devolve fases + títulos de tarefas (IA ou modelo PH).
+- `POST /api/projects/estrutura` — corpo `{ id, hint?, project? }`; devolve fases + tarefas (IA ou modelo PH).
+- Em produção (Vercel), `POST /api/projects/:id/estrutura` é reescrito para `estrutura?id=` (`vercel.json`), para bundles antigos e limite de routing.
 - O cliente grava fases no projecto e cria tarefas com `projectId` + `phaseId`.
 
 ## Próximas fases

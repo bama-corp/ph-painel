@@ -8,6 +8,10 @@
       "source": "/api/experiencia/catalog/:slug",
       "destination": "/api/experiencia/catalog?item=:slug"
     },
+    {
+      "source": "/api/projects/:projectId/estrutura",
+      "destination": "/api/projects/estrutura?id=:projectId"
+    },
     { "source": "/api/(.*)", "destination": "/api/$1" },
     {
       "source": "/((?!api/|sw\\.js$|workbox-|manifest\\.webmanifest$).*)",

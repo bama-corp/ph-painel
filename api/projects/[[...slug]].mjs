@@ -56,10 +56,22 @@ async function resolveProject(sql, pid, body) {
   return project;
 }
 
-function estruturaProjectId(req) {
+function isEstruturaRequest(req) {
+  const parts = projectSlugParts(req);
+  if (parts[0] === "estrutura") return true;
+  if (parts.length >= 2 && parts[1] === "estrutura") return true;
+  return /\/api\/projects\/[^/]+\/estrutura\/?$/i.test(String(req.url || "").split("?")[0]);
+}
+
+function estruturaProjectIdFromPath(req) {
   const parts = projectSlugParts(req);
   if (parts.length >= 2 && parts[1] === "estrutura") {
     return decodeURIComponent(parts[0]);
+  }
+  if (parts[0] === "estrutura") {
+    const q = req.query?.id;
+    if (typeof q === "string" && q.trim()) return q.trim();
+    if (Array.isArray(q) && q[0]) return String(q[0]).trim();
   }
   const path = String(req.url || "").split("?")[0];
   const m = path.match(/\/api\/projects\/([^/]+)\/estrutura\/?$/i);
@@ -67,14 +79,20 @@ function estruturaProjectId(req) {
 }
 
 async function handleEstrutura(req, res, origin, sql) {
-  const pid = estruturaProjectId(req);
-  if (!pid) return false;
+  if (!isEstruturaRequest(req)) return false;
   if (req.method !== "POST") {
     json(res, 405, { error: "Use POST para gerar estrutura." }, origin);
     return true;
   }
   let body = req.body;
   if (typeof body === "string") body = JSON.parse(body || "{}");
+  const pid =
+    estruturaProjectIdFromPath(req) ||
+    String(body?.id ?? body?.projectId ?? body?.project?.id ?? "").trim();
+  if (!pid) {
+    json(res, 400, { error: "Falta o id do projecto no pedido." }, origin);
+    return true;
+  }
   const project = await resolveProject(sql, pid, body);
   if (!project) {
     json(res, 404, { error: "Projecto não encontrado." }, origin);
@@ -139,6 +157,11 @@ export default async function handler(req, res) {
     await ensureTasksSchema(sql);
 
     if (await handleEstrutura(req, res, origin, sql)) return;
+
+    if (id === "estrutura") {
+      json(res, 405, { error: "Use POST /api/projects/estrutura com id no corpo." }, origin);
+      return;
+    }
 
     if (!id) {
       if (req.method === "GET") {

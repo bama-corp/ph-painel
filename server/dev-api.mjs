@@ -727,6 +727,16 @@ const server = createServer(async (req, res) => {
       await handleProjectsCollection(req, res, origin);
       return;
     }
+    if (url.pathname === "/api/projects/estrutura" && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}));
+      const pid = String(body?.id ?? body?.projectId ?? body?.project?.id ?? "").trim();
+      if (!pid) {
+        send(res, 400, { error: "Falta o id do projecto no pedido." }, origin);
+        return;
+      }
+      await handleProjectEstrutura(req, res, origin, pid);
+      return;
+    }
     const projectEstrutura = url.pathname.match(/^\/api\/projects\/([^/]+)\/estrutura$/);
     if (projectEstrutura && req.method === "POST") {
       await handleProjectEstrutura(req, res, origin, decodeURIComponent(projectEstrutura[1]));

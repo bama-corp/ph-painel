@@ -26,14 +26,15 @@ export async function requestProjectStructure(
   | { ok: false; reason: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(project.id)}/estrutura`, {
+    // Um segmento só — igual a /api/experiencia/roadmap (Vercel não expõe bem /:id/estrutura).
+    const res = await fetch(`${API_BASE}/api/projects/estrutura`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         ...(API_KEY ? { Authorization: `Bearer ${API_KEY}` } : {}),
       },
       credentials: "include",
-      body: JSON.stringify({ hint: hint.trim(), project }),
+      body: JSON.stringify({ id: project.id, hint: hint.trim(), project }),
     });
     const body = (await res.json().catch(() => ({}))) as {
       error?: string;
