@@ -31,18 +31,71 @@ export function cleanStructure(raw) {
   return phases.length >= 2 ? { phases } : null;
 }
 
+function projectBrief(project) {
+  const name = text(project?.name, 100);
+  const objective = text(project.plan?.objective, 500);
+  const note = text(project?.note, 500);
+  const focus = objective || note;
+  return { name, focus, category: text(project?.category, 60) };
+}
+
 /** Modelo fixo quando a IA não está disponível. */
 export function templateStructure(project) {
-  const n = text(project?.name, 80) || "este projecto";
-  const focus = text(project?.plan?.objective || project?.note, 200);
+  const { name: n, focus } = projectBrief(project);
+  const label = n || "este projecto";
   const tail = focus ? ` (contexto: ${focus})` : "";
+  const nameLed = !focus;
+
+  if (nameLed) {
+    return {
+      phases: [
+        {
+          title: `Âmbito · ${label}`,
+          description: `Interpretar o que «${label}» significa como entrega.`,
+          tasks: [
+            `Escrever em 2–3 frases o que é «${label}» e para quem serve`,
+            `Listar entregáveis que o nome do projecto implica`,
+            "Definir critérios de «feito» antes de avançar",
+          ],
+        },
+        {
+          title: `Planeamento · ${label}`,
+          description: "Marcos que fazem sentido para este tipo de projecto.",
+          tasks: [
+            `Partir o trabalho de «${label}» em 3–5 marcos com prazos`,
+            "Apontar dependências, skills ou ferramentas necessárias",
+            "Reservar tempo para imprevistos ligados ao âmbito",
+          ],
+        },
+        {
+          title: `Construir · ${label}`,
+          description: "Execução do núcleo.",
+          tasks: [
+            `Avançar a parte central de «${label}»`,
+            "Registar bloqueios e decisões com data",
+            `Rever a meio se «${label}» ainda corresponde ao que queres entregar`,
+          ],
+        },
+        {
+          title: `Fechar · ${label}`,
+          description: "Qualidade e encerramento.",
+          tasks: [
+            `Validar entregáveis de «${label}» com os critérios definidos`,
+            "Corrigir o que faltar antes de dar por encerrado",
+            "Registar resultado e próximo passo (manutenção ou follow-up)",
+          ],
+        },
+      ],
+    };
+  }
+
   return {
     phases: [
       {
         title: "Definição e alinhamento",
         description: "O que vais entregar e como medes sucesso.",
         tasks: [
-          `Clarificar o objectivo de ${n}${tail}`,
+          `Clarificar o objectivo de ${label}${tail}`,
           "Listar entregáveis e critérios de conclusão",
           "Identificar riscos e dependências externas",
         ],
@@ -60,7 +113,7 @@ export function templateStructure(project) {
         title: "Execução",
         description: "Trabalho principal.",
         tasks: [
-          `Avançar o núcleo de ${n}`,
+          `Avançar o núcleo de ${label}`,
           "Registar bloqueios e decisões importantes",
           "Rever progresso a meio da fase",
         ],
@@ -79,22 +132,26 @@ export function templateStructure(project) {
 }
 
 function structurePrompt(project, hint, existing) {
+  const { name, focus, category } = projectBrief(project);
+  const nameIsBrief = !focus && !text(hint, 1);
+
   return `És o planeador de projectos do painel PH. Português de Portugal, directo.
 
-Projecto: ${text(project.name, 100)}
-Objectivo: ${text(project.plan?.objective || project.note, 500) || "—"}
+Nome do projecto: «${name || "—"}»${nameIsBrief ? " — trata este nome como o brief principal; infere o tipo de trabalho e propõe fases adequadas." : ""}
+Objectivo: ${focus || "—"}
 Resultado esperado: ${text(project.plan?.expectedOutcome, 300) || "—"}
-Categoria: ${text(project.category, 60) || "—"}
+Categoria: ${category || "—"}
 Prazo final: ${text(project.due, 12) || "sem prazo fixo"}
 ${hint ? `Indicação extra do utilizador: ${text(hint, 300)}` : ""}
+${!hint && name ? `Usa sempre o nome «${name}» nas tarefas quando fizer sentido (não deixes proposta genérica).` : ""}
 ${existing?.phases?.length ? `Já tem fases (evita repetir à letra): ${existing.phases.map((f) => f.title).join("; ")}` : ""}
 
 Devolve entre 2 e 6 fases. Cada fase:
-- title: nome curto do marco (até 60 caracteres)
+- title: nome curto do marco (até 60 caracteres); pode reflectir o nome do projecto
 - description: 1 frase do que cobre (opcional)
 - tasks: 2 a 6 tarefas concretas e acionáveis para essa fase (imperativo ou verbo no início)
 
-As tarefas devem ser específicas a este projecto, não genéricas vazias. Sem markdown.`;
+As tarefas devem ser específicas a este projecto e ao seu nome, não listas vazias de gestão. Sem markdown.`;
 }
 
 /**

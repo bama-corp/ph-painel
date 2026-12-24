@@ -27,9 +27,9 @@ function ev(partial: Partial<Task> & Pick<Task, "id" | "due">): Task {
 }
 
 describe("calendarEvents", () => {
-  it("calcula instante com offset Luanda (+60)", () => {
-    const ms = eventStartMs("2026-06-15", "10:00", 60);
-    expect(new Date(ms!).toISOString()).toBe("2026-06-15T09:00:00.000Z");
+  it("interpreta data e hora no calendário local do dispositivo", () => {
+    const ms = eventStartMs("2026-06-15", "10:00");
+    expect(ms).toBe(new Date(2026, 5, 15, 10, 0, 0, 0).getTime());
   });
 
   it("fases de alerta", () => {

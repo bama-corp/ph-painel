@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createProject } from "./projects";
-import { structureToPlan } from "./projectStructure";
+import {
+  distributePhaseDueDates,
+  distributeTaskDueDates,
+  structureTimeline,
+  structureToPlan,
+} from "./projectStructure";
 
 describe("structureToPlan", () => {
   it("liga tarefas às fases com phaseId", () => {
@@ -33,5 +38,35 @@ describe("structureToPlan", () => {
     );
     expect(phases).toHaveLength(2);
     expect(phases[0]?.id).toBe("old");
+  });
+
+  it("reparte prazos quando o projecto tem due", () => {
+    const p = createProject({
+      name: "Gamma",
+      startsAt: "2026-01-01",
+      due: "2026-01-10",
+    });
+    const tl = structureTimeline(p, "substituir", "2026-01-01");
+    expect(tl?.end).toBe("2026-01-10");
+    const phaseDues = distributePhaseDueDates(tl!, 2);
+    expect(phaseDues).toEqual(["2026-01-05", "2026-01-10"]);
+
+    const { phases, taskDrafts } = structureToPlan(
+      p,
+      {
+        phases: [
+          { title: "A", tasks: ["T1", "T2"] },
+          { title: "B", tasks: ["T3"] },
+        ],
+      },
+      "substituir",
+    );
+    expect(phases.map((x) => x.due)).toEqual(["2026-01-05", "2026-01-10"]);
+    expect(taskDrafts.map((t) => t.due)).toEqual(["2026-01-02", "2026-01-05", "2026-01-10"]);
+  });
+
+  it("tarefas na mesma fase curta podem fechar no fim da fase", () => {
+    const dues = distributeTaskDueDates("2026-01-05", "2026-01-05", 2);
+    expect(dues).toEqual(["2026-01-05", "2026-01-05"]);
   });
 });

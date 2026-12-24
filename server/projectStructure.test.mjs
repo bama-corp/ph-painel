@@ -8,6 +8,12 @@ describe("projectStructure", () => {
     expect(s.phases[0].tasks.length).toBeGreaterThan(0);
   });
 
+  it("sem objectivo, o modelo ancora no nome do projecto", () => {
+    const s = templateStructure({ name: "App IPTV Rove+" });
+    expect(s.phases[0].title).toContain("App IPTV Rove+");
+    expect(s.phases[0].tasks[0]).toContain("App IPTV Rove+");
+  });
+
   it("cleanStructure recusa vazio", () => {
     expect(cleanStructure({ phases: [{ title: "x", tasks: [] }] })).toBeNull();
   });

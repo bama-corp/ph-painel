@@ -382,6 +382,23 @@ function ProjectoDetalhe({ id }: { id: string }) {
     ],
     [xpState],
   );
+  const phaseOptions: SelectOption<string>[] = useMemo(() => {
+    const phases = project?.phases ?? [];
+    if (!phases.length) return [];
+    return [
+      { value: "", label: "Sem fase", tone: "soft" },
+      ...phases.map((p) => ({
+        value: p.id,
+        label: p.title,
+        tone: "copper" as const,
+      })),
+    ];
+  }, [project?.phases]);
+  const phaseTitleById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of project?.phases ?? []) m.set(p.id, p.title);
+    return m;
+  }, [project?.phases]);
   const linkedSkill = project?.skillId
     ? xpState.skills.find((s) => s.id === project.skillId)
     : undefined;
@@ -744,18 +761,22 @@ function ProjectoDetalhe({ id }: { id: string }) {
           items={mine}
           today={today}
           selectedId={selectedId}
+          phaseTitleById={phaseTitleById}
+          phaseOptions={phaseOptions}
           onSelect={setSelectedId}
           onAdvance={advance}
           onToggleDone={(t) => setStatus(t.id, t.status === "feita" ? "para_fazer" : "feita")}
           onRemove={onRemoveTask}
           onDue={(t, due) => updateTask(t.id, { due })}
           onQuadrant={(t, q) => setQuadrant(t.id, q)}
+          onPhase={(t, phaseId) => updateTask(t.id, { phaseId })}
           onToggleFocus={onToggleFocus}
           onSubtasks={(t, subtasks) => updateTask(t.id, { subtasks })}
         />
       ) : view === "quadro" ? (
         <KanbanView
           items={mine}
+          phaseTitleById={phaseTitleById}
           onSetStatus={(t, status) => setStatus(t.id, status)}
           onRemove={onRemoveTask}
         />
@@ -1012,27 +1033,34 @@ function TaskListView({
   items,
   today,
   selectedId,
+  phaseTitleById,
+  phaseOptions,
   onSelect,
   onAdvance,
   onToggleDone,
   onRemove,
   onDue,
   onQuadrant,
+  onPhase,
   onToggleFocus,
   onSubtasks,
 }: {
   items: Task[];
   today: string;
   selectedId?: string;
+  phaseTitleById: Map<string, string>;
+  phaseOptions: SelectOption<string>[];
   onSelect: (id: string) => void;
   onAdvance: (t: Task) => void;
   onToggleDone: (t: Task) => void;
   onRemove: (t: Task) => void;
   onDue: (t: Task, due: string) => void;
   onQuadrant: (t: Task, q: TaskQuadrant) => void;
+  onPhase: (t: Task, phaseId: string) => void;
   onToggleFocus: (t: Task) => void;
   onSubtasks: (t: Task, subtasks: Task["subtasks"]) => void;
 }) {
+  const showPhases = phaseOptions.length > 1;
   const [expanded, setExpanded] = useState<string | null>(null);
 
   if (items.length === 0) {
@@ -1046,6 +1074,9 @@ function TaskListView({
         const sub = subtasksProgress(t.subtasks);
         const open = expanded === t.id;
         const selected = selectedId === t.id;
+        const phaseTitle = t.phaseId
+          ? phaseTitleById.get(t.phaseId) ?? "Fase removida"
+          : undefined;
         return (
           <li
             key={t.id}
@@ -1062,6 +1093,14 @@ function TaskListView({
               >
                 <p className={done ? "text-ink/70 line-through" : "text-ink"}>
                   {t.title}
+                  {showPhases ? (
+                    <span
+                      className={`ml-2 text-[0.8rem] ${phaseTitle ? "text-copper" : "text-ink/45"}`}
+                      title="Fase do projecto"
+                    >
+                      · {phaseTitle ?? "Sem fase"}
+                    </span>
+                  ) : null}
                   <span className="ml-2 text-[0.8rem] text-ink/65">
                     {STATUS_LABEL[t.status]}
                   </span>
@@ -1089,6 +1128,17 @@ function TaskListView({
                   className="border border-ink/10 bg-transparent px-1.5 py-0.5 text-[0.82rem] text-ink/75"
                   aria-label="Prazo da tarefa"
                 />
+                {showPhases ? (
+                  <Select
+                    inline
+                    menuAlign="right"
+                    aria-label="Fase"
+                    className="!min-h-0 !max-w-[11rem]"
+                    value={t.phaseId ?? ""}
+                    onChange={(phaseId) => onPhase(t, phaseId)}
+                    options={phaseOptions}
+                  />
+                ) : null}
                 <Select
                   inline
                   menuAlign="right"
@@ -1140,13 +1190,16 @@ function TaskListView({
 
 function KanbanView({
   items,
+  phaseTitleById,
   onSetStatus,
   onRemove,
 }: {
   items: Task[];
+  phaseTitleById: Map<string, string>;
   onSetStatus: (t: Task, status: TaskStatus) => void;
   onRemove: (t: Task) => void;
 }) {
+  const showPhases = phaseTitleById.size > 0;
   const cols = KANBAN_COLUMNS.filter(
     (s) => s === "para_fazer" || s === "planejar" || s === "executar" || s === "revisar" || s === "feita",
   );
@@ -1164,6 +1217,14 @@ function KanbanView({
                 <li key={t.id} className="border-b border-ink/[0.06] pb-2">
                   <p className="text-sm text-ink">{t.title}</p>
                   <p className="mt-0.5 text-[0.8rem] text-ink/60">
+                    {showPhases ? (
+                      <>
+                        {t.phaseId && phaseTitleById.get(t.phaseId)
+                          ? phaseTitleById.get(t.phaseId)
+                          : "Sem fase"}
+                        {" · "}
+                      </>
+                    ) : null}
                     {t.quadrant ? QUADRANT_LABEL[t.quadrant] : "Sem quadrante"}
                     {t.focusToday ? " · Hoje" : ""}
                   </p>

@@ -132,7 +132,7 @@ export function TarefasCalendario() {
         {kind === "prazos"
           ? "Prazos de Minhas e das empresas num só sítio. Arrasta entre dias."
           : kind === "eventos"
-            ? `Eventos com hora e local — lembrete ntfy e neste aparelho ${EVENT_LEAD_MIN} min antes.`
+            ? `Eventos com hora e local (relógio deste aparelho) — lembrete ntfy e no browser ${EVENT_LEAD_MIN} min antes.`
             : "Semana de publicações da marca pessoal — LinkedIn, Instagram e WhatsApp."}{" "}
         <Link to="/tarefas" className="border-b border-ink/25 pb-px hover:border-ink">
           Minhas

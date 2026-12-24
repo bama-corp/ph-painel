@@ -8,29 +8,21 @@ export const EVENT_LEAD_MIN = 30;
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const HHMM = /^\d{2}:\d{2}$/;
 
-/** Fuso do painel (Luanda UTC+1 por omissão) — espelha `NOTIFY_TZ_OFFSET_MIN`. */
-export function panelOffsetMin(): number {
-  const raw =
-    (import.meta.env.VITE_NOTIFY_TZ_OFFSET_MIN as string | undefined) ??
-    (typeof process !== "undefined" ? process.env?.NOTIFY_TZ_OFFSET_MIN : undefined);
-  const n = Number(raw ?? 60);
-  return Number.isFinite(n) ? Math.max(-12 * 60, Math.min(14 * 60, Math.round(n))) : 60;
-}
-
 export function eventHasTime(task: Pick<Task, "note">): boolean {
   return HHMM.test(parseEventNote(task.note ?? "").time);
 }
 
-/** Instante UTC do início do evento, ou `null` se faltar data/hora. */
-export function eventStartMs(
-  due: string,
-  time: string,
-  offsetMin = panelOffsetMin(),
-): number | null {
+/**
+ * Início do evento no relógio deste aparelho (data `due` + `@hora` = hora local).
+ * Lembretes in-app e contagem usam `Date.now()` no mesmo relógio.
+ * O ntfy no servidor usa `NOTIFY_TZ_OFFSET_MIN` (cron) — idealmente alinhado ao teu fuso habitual.
+ */
+export function eventStartMs(due: string, time: string): number | null {
   if (!YMD.test(due) || !HHMM.test(time)) return null;
   const [y, mo, d] = due.split("-").map(Number);
   const [hh, mm] = time.split(":").map(Number);
-  return Date.UTC(y, mo - 1, d, hh, mm) - offsetMin * 60_000;
+  const t = new Date(y, mo - 1, d, hh, mm, 0, 0).getTime();
+  return Number.isFinite(t) ? t : null;
 }
 
 export type CalendarEventRow = {

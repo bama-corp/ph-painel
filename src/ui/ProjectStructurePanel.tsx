@@ -61,8 +61,15 @@ export function ProjectStructurePanel({ project }: { project: Project }) {
         <div>
           <h2 className="font-display text-xl font-semibold tracking-tight text-ink">Gerar estrutura</h2>
           <p className="mt-1 text-sm text-ink/75">
-            Propõe fases e tarefas para este projecto. Com{" "}
-            <span className="font-medium text-ink">GROQ_API_KEY</span> adapta ao objectivo; senão, usa o modelo PH.
+            Propõe fases e tarefas a partir do nome «{project.name}», do objectivo e da nota.
+            {project.due ? (
+              <>
+                {" "}
+                Com prazo do projecto ({project.due}), reparte datas pelas fases e tarefas.
+              </>
+            ) : null}{" "}
+            Com{" "}
+            <span className="font-medium text-ink">GROQ_API_KEY</span> a IA adapta; senão, usa o modelo PH.
             {hasTasks ? " As tarefas antigas não são apagadas." : ""}
           </p>
         </div>
@@ -88,7 +95,7 @@ export function ProjectStructurePanel({ project }: { project: Project }) {
               value={hint}
               onChange={(e) => setHint(e.target.value)}
               rows={2}
-              placeholder="Ex.: foco no TCC, 3 entregas, equipa pequena…"
+              placeholder={`Ex.: para «${project.name}» — 3 entregas, prazo curto, só eu…`}
               className="mt-1 w-full resize-none border border-ink/15 bg-transparent px-2 py-2 text-sm text-ink outline-none focus:border-ink"
             />
           </label>
