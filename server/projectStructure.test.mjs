@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { cleanStructure, generateProjectStructure, templateStructure } from "./projectStructure.mjs";
+import {
+  cleanStructure,
+  generateProjectStructure,
+  generateProjectStructureOptions,
+  templateStructure,
+  templateStructureVariants,
+} from "./projectStructure.mjs";
 
 describe("projectStructure", () => {
   it("modelo local tem fases e tarefas", () => {
@@ -25,5 +31,21 @@ describe("projectStructure", () => {
     if (key !== undefined) process.env.GROQ_API_KEY = key;
     expect(r.ok).toBe(true);
     expect(r.source).toBe("modelo");
+  });
+
+  it("devolve 5 variantes locais", () => {
+    const v = templateStructureVariants({ name: "Portal" });
+    expect(v).toHaveLength(5);
+    expect(new Set(v.map((x) => x.id)).size).toBe(5);
+  });
+
+  it("sem IA devolve 5 opções", async () => {
+    const key = process.env.GROQ_API_KEY;
+    delete process.env.GROQ_API_KEY;
+    const r = await generateProjectStructureOptions({ project: { name: "App" } });
+    if (key !== undefined) process.env.GROQ_API_KEY = key;
+    expect(r.ok).toBe(true);
+    expect(r.options).toHaveLength(5);
+    expect(r.options.every((o) => o.structure?.phases?.length >= 2)).toBe(true);
   });
 });

@@ -97,18 +97,59 @@ export type GeneratedStructure = {
 
 export type StructureMode = "substituir" | "acrescentar";
 
+/** Alinhado com `STRUCTURE_OPTION_COUNT` no servidor. */
+export const STRUCTURE_PROPOSAL_COUNT = 5;
+
+export type StructureOption = {
+  id: string;
+  label: string;
+  summary: string;
+  structure: GeneratedStructure;
+};
+
 const API_BASE = (import.meta.env?.VITE_PH_API_URL as string | undefined)?.replace(/\/$/, "") || "";
 const API_KEY = (import.meta.env?.VITE_PH_API_KEY as string | undefined) || "";
 
-export async function requestProjectStructure(
+function normalizeApiOptions(body: {
+  options?: { id?: string; label?: string; summary?: string; structure?: GeneratedStructure }[];
+  structure?: GeneratedStructure;
+}): StructureOption[] | null {
+  const raw = body.options?.filter((o) => o.structure?.phases?.length);
+  if (raw?.length) {
+    return raw.map((o, i) => ({
+      id: String(o.id ?? `opt-${i + 1}`),
+      label: String(o.label ?? `Opção ${i + 1}`).trim(),
+      summary: String(o.summary ?? "").trim(),
+      structure: o.structure!,
+    }));
+  }
+  if (body.structure?.phases?.length) {
+    return [
+      {
+        id: "single",
+        label: "Proposta",
+        summary: "",
+        structure: body.structure,
+      },
+    ];
+  }
+  return null;
+}
+
+export function structureOptionStats(structure: GeneratedStructure): { phases: number; tasks: number } {
+  const phases = structure.phases.length;
+  const tasks = structure.phases.reduce((n, p) => n + p.tasks.length, 0);
+  return { phases, tasks };
+}
+
+export async function requestProjectStructureOptions(
   project: Project,
   hint: string,
 ): Promise<
-  | { ok: true; structure: GeneratedStructure; source: string; warning?: string }
+  | { ok: true; options: StructureOption[]; source: string; warning?: string }
   | { ok: false; reason: string }
 > {
   try {
-    // Um segmento só — igual a /api/experiencia/roadmap (Vercel não expõe bem /:id/estrutura).
     const res = await fetch(`${API_BASE}/api/projects/estrutura`, {
       method: "POST",
       headers: {
@@ -121,22 +162,42 @@ export async function requestProjectStructure(
     const body = (await res.json().catch(() => ({}))) as {
       error?: string;
       structure?: GeneratedStructure;
+      options?: StructureOption[];
       source?: string;
       warning?: string;
     };
     if (!res.ok) return { ok: false, reason: body.error || `Erro ${res.status}` };
-    if (!body.structure?.phases?.length) {
-      return { ok: false, reason: "A estrutura veio vazia. Tenta outra vez." };
+    const options = normalizeApiOptions(body);
+    if (!options?.length) {
+      return { ok: false, reason: "Não chegaram propostas válidas. Tenta outra vez." };
     }
     return {
       ok: true,
-      structure: body.structure,
+      options,
       source: body.source ?? "ia",
       warning: body.warning,
     };
   } catch {
     return { ok: false, reason: "Sem ligação ao servidor." };
   }
+}
+
+/** @deprecated preferir `requestProjectStructureOptions` */
+export async function requestProjectStructure(
+  project: Project,
+  hint: string,
+): Promise<
+  | { ok: true; structure: GeneratedStructure; source: string; warning?: string }
+  | { ok: false; reason: string }
+> {
+  const r = await requestProjectStructureOptions(project, hint);
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    structure: r.options[0]!.structure,
+    source: r.source,
+    warning: r.warning,
+  };
 }
 
 /** Converte a proposta em fases reais + rascunhos de tarefas (com `phaseId`). */

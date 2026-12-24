@@ -19,7 +19,7 @@ Chave local inalterada: `ph-projectos-v1`. API: `/api/projects` (Neon `TASKS_DAT
 
 ## Gerar estrutura
 
-- `POST /api/projects/estrutura` — corpo `{ id, hint?, project? }`; devolve fases + tarefas (IA ou modelo PH).
+- `POST /api/projects/estrutura` — corpo `{ id, hint?, project? }`; devolve `options[]` (5 propostas) + `structure` (primeira, compat.).
 - No cliente, `structureToPlan` reparte prazos: `startsAt` (ou hoje) → `due` do projecto nas fases; tarefas dentro de cada fase.
 - Em produção (Vercel), `POST /api/projects/:id/estrutura` é reescrito para `estrutura?id=` (`vercel.json`), para bundles antigos e limite de routing.
 - O cliente grava fases no projecto e cria tarefas com `projectId` + `phaseId`.

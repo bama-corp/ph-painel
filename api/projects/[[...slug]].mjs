@@ -8,7 +8,7 @@ import {
   upsertProject,
   upsertProjectsBatch,
 } from "../../server/db.mjs";
-import { generateProjectStructure } from "../../server/projectStructure.mjs";
+import { generateProjectStructureOptions } from "../../server/projectStructure.mjs";
 
 function getOrigin(req) {
   return req.headers?.origin || req.headers?.Origin;
@@ -98,7 +98,7 @@ async function handleEstrutura(req, res, origin, sql) {
     json(res, 404, { error: "Projecto não encontrado." }, origin);
     return true;
   }
-  const result = await generateProjectStructure({
+  const result = await generateProjectStructureOptions({
     project,
     hint: body?.hint,
   });
@@ -112,7 +112,8 @@ async function handleEstrutura(req, res, origin, sql) {
     {
       ok: true,
       source: result.source,
-      structure: result.structure,
+      options: result.options,
+      structure: result.structure ?? result.options?.[0]?.structure,
       warning: result.warning,
     },
     origin,

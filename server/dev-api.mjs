@@ -326,7 +326,7 @@ async function handleProjectEstrutura(req, res, origin, id) {
     tasksDbMissing(res, origin);
     return;
   }
-  const { generateProjectStructure } = await import("./projectStructure.mjs");
+  const { generateProjectStructureOptions } = await import("./projectStructure.mjs");
   const sql = getTasksSql();
   await ensureTasksSchema(sql);
   const body = await readBody(req).catch(() => ({}));
@@ -340,7 +340,7 @@ async function handleProjectEstrutura(req, res, origin, id) {
     send(res, 404, { error: "Projecto não encontrado." }, origin);
     return;
   }
-  const result = await generateProjectStructure({ project, hint: body?.hint });
+  const result = await generateProjectStructureOptions({ project, hint: body?.hint });
   if (!result.ok) {
     send(res, result.configured === false ? 503 : 502, { error: result.error }, origin);
     return;
@@ -348,7 +348,13 @@ async function handleProjectEstrutura(req, res, origin, id) {
   send(
     res,
     200,
-    { ok: true, source: result.source, structure: result.structure, warning: result.warning },
+    {
+      ok: true,
+      source: result.source,
+      options: result.options,
+      structure: result.structure ?? result.options?.[0]?.structure,
+      warning: result.warning,
+    },
     origin,
   );
 }
