@@ -20,6 +20,7 @@ import type {
   RecurringCost,
 } from "./types";
 import { normalizeNotebookEntry } from "./cadernoNotebook";
+import { normalizeAccount } from "./accounts";
 import { SCHEMA_VERSION } from "./types";
 import { roundKz, todayIso, currentMonthIso } from "./money";
 import { detectBudgetMethodId } from "./definicaoRules";
@@ -98,7 +99,7 @@ export function migrate(state: AppState): AppState {
     "Equipamentos CW (PS, PCs, impressoras)": "Equipamentos PDS (PS, PCs, impressoras)",
   };
 
-  let accounts = state.accounts.map((a) => ({ ...a, name: rename[a.name] ?? a.name }));
+  let accounts = state.accounts.map((a) => normalizeAccount({ ...a, name: rename[a.name] ?? a.name }));
   let parties = state.parties.map((p) => {
     const name = rename[p.name] ?? p.name;
     const ownership = inferOwnership({ ...p, name });

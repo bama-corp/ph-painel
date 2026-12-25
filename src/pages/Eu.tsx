@@ -138,7 +138,7 @@ export function Eu() {
               const cust = custodyInAccount(state, a.id);
               return (
                 <div key={a.id}>
-                  <Row label={a.name} n={teu} />
+                  <Row label={a.name} n={teu} currency={a.currency} />
                   {cust > 0 ? (
                     <p className="mt-0.5 text-[0.8rem] text-ink/65">
                       + {cust.toLocaleString("pt-PT")} Kz custódia (não é teu)
@@ -299,12 +299,14 @@ function Row({
   n,
   tone,
   to,
+  currency,
 }: {
   /** Abre o que explica este número. */
   to?: string;
   label: string;
   n: number;
   tone?: "in" | "out";
+  currency?: string;
 }) {
   return (
     <div className="ledger-row min-w-0">
@@ -316,7 +318,7 @@ function Row({
         <span className="min-w-0 truncate text-ink/75">{label}</span>
       )}
       <span className="shrink-0 whitespace-nowrap">
-        <Money n={n} tone={tone} />
+        <Money n={n} tone={tone} currency={currency} />
       </span>
     </div>
   );

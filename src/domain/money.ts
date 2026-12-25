@@ -55,6 +55,16 @@ export function kz(n: number, digits = 2) {
   }).format(n)} Kz`;
 }
 
+/** Valor na moeda da conta. Kz mantém o formato de sempre. */
+export function formatMoney(n: number, currency = "AOA", digits = 2) {
+  const code = currency.trim().toUpperCase();
+  if (!code || code === "AOA" || code === "KZ") return kz(n, digits);
+  return `${new Intl.NumberFormat("pt-PT", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(n)} ${code}`;
+}
+
 export function kzShort(n: number) {
   const abs = Math.abs(n);
   if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(2).replace(".", ",")} M Kz`;

@@ -1,3 +1,4 @@
+import { accountCurrency, isBaseCurrency, movementTouchesForeign } from "./accounts";
 import { inMonth, roundKz } from "./money";
 import { COMPANIES } from "./types";
 import type {
@@ -79,7 +80,9 @@ export function liquidityOf(state: AppState, accountId: string) {
 
 export function liquidityByEntity(state: AppState, entity: EntityId) {
   return roundKz(
-    state.accounts.filter((a) => a.entityId === entity).reduce((s, a) => s + liquidityOf(state, a.id), 0),
+    state.accounts
+      .filter((a) => a.entityId === entity && isBaseCurrency(a))
+      .reduce((s, a) => s + liquidityOf(state, a.id), 0),
   );
 }
 
@@ -91,7 +94,7 @@ export function envelopeOf(state: AppState, envelopeId: string) {
       if (hit(m.from, "envelope", envelopeId)) n -= m.amount;
       continue;
     }
-    if (m.envelopeId === envelopeId && m.kind === "despesa") n -= m.amount;
+    if (m.envelopeId === envelopeId && m.kind === "despesa" && !movementTouchesForeign(state, m)) n -= m.amount;
     if (m.envelopeId === envelopeId && m.kind === "investimento_proprietario") n -= m.amount;
     // Receita NÃO credita bolsos — só alocacao (Meter). Evita inventar spendable sem cash.
   }
@@ -479,6 +482,7 @@ export function fluxoMes(state: AppState, month = state.month) {
 
   for (const m of state.movements) {
     if (!inMonth(m.at, month)) continue;
+    if (movementTouchesForeign(state, m)) continue;
 
     if (m.kind === "receita" && m.entityId === "pessoal") entradas += m.amount;
     if (m.kind === "cobranca_party" && m.entityId === "pessoal") cobrancas += m.amount;
@@ -865,6 +869,20 @@ export function validateMovement(
 ): string | null {
   if (!(m.amount > 0)) return "Valor inválido.";
 
+  const liquidityIds = [m.from, m.to]
+    .filter((ep) => ep.type === "liquidity")
+    .map((ep) => ("id" in ep ? ep.id : ""));
+  const currencies = liquidityIds.map((id) => accountCurrency(state.accounts.find((a) => a.id === id)));
+  if (currencies.length === 2 && currencies[0] !== currencies[1]) {
+    return "As duas contas têm moedas diferentes. Faz a troca em dois movimentos.";
+  }
+  if (liquidityIds.some((id) => !isBaseCurrency(state.accounts.find((a) => a.id === id)))) {
+    if (m.kind === "pagamento_party" || m.kind === "cobranca_party") {
+      return "Dívidas e valores a receber estão em Kz. Usa uma conta em Kz.";
+    }
+    if (m.envelopeId) return "Os bolsos estão em Kz. Numa conta noutra moeda, regista sem bolso.";
+  }
+
   // C2: alocação só via applyAllocate / Meter (tecto allocatable).
   if (m.kind === "alocacao") {
     return "Alocação só pelo Meter / applyAllocate — não via movimento livre.";
@@ -952,10 +970,15 @@ export function validateMovement(
   }
 
   if (m.kind === "despesa" && m.entityId === "pessoal") {
-    if (!m.envelopeId && !opts.noEnvelope) return "Despesa pessoal exige bolso.";
-    const bal = m.envelopeId ? envelopeOf(state, m.envelopeId) : m.amount;
-    if (bal + 0.001 < m.amount) {
-      return `Bolso «${m.envelopeId}» insuficiente (${bal.toLocaleString("pt-PT")} Kz). Financia o bolso antes — saldo negativo silencioso bloqueado.`;
+    const foreign =
+      m.from.type === "liquidity" &&
+      !isBaseCurrency(state.accounts.find((a) => a.id === (m.from.type === "liquidity" ? m.from.id : "")));
+    if (!foreign && !m.envelopeId && !opts.noEnvelope) return "Despesa pessoal exige bolso.";
+    if (!foreign) {
+      const bal = m.envelopeId ? envelopeOf(state, m.envelopeId) : m.amount;
+      if (bal + 0.001 < m.amount) {
+        return `Bolso «${m.envelopeId}» insuficiente (${bal.toLocaleString("pt-PT")} Kz). Financia o bolso antes — saldo negativo silencioso bloqueado.`;
+      }
     }
   }
 

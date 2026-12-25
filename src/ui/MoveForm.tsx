@@ -1,7 +1,8 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { CW_CATS, KIND_LABEL, liquidityOf } from "../domain/engine";
 import { entitySelectOptions, entityShort } from "../domain/labels";
-import { kz, parseKzInput, todayIso } from "../domain/money";
+import { accountCurrency, currencyLabel, isBaseCurrency } from "../domain/accounts";
+import { formatMoney, kz, parseKzInput, todayIso } from "../domain/money";
 import { useProjects } from "../domain/projectsStore";
 import { useStore } from "../domain/store";
 import type { CostNature, CwCategory, EntityId, MovementKind } from "../domain/types";
@@ -162,7 +163,7 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
 
   const fromOptions = [
     { value: "", label: "—" },
-    ...accounts.map((a) => ({ value: a.id, label: a.name })),
+    ...accounts.map((a) => ({ value: a.id, label: `${a.name} · ${currencyLabel(accountCurrency(a))}` })),
     ...(kind === "interempresa" || kind === "investimento_proprietario" || kind === "reembolso"
       ? otherAccounts.map((a) => ({
           value: a.id,
@@ -173,7 +174,7 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
 
   const toOptions = [
     { value: "", label: "mundo / vazio" },
-    ...accounts.map((a) => ({ value: a.id, label: a.name })),
+    ...accounts.map((a) => ({ value: a.id, label: `${a.name} · ${currencyLabel(accountCurrency(a))}` })),
     ...(kind === "transferencia"
       ? []
       : otherAccounts.map((a) => ({
@@ -232,7 +233,9 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
       });
     } else if (kind === "despesa") {
       if (!fromId) return setErr("Escolhe a conta de saída.");
-      if (entityId === "pessoal" && !envelopeId) return setErr("Toda a despesa pessoal precisa de um bolso.");
+      if (entityId === "pessoal" && isBaseCurrency(fromAcc) && !envelopeId) {
+        return setErr("Toda a despesa pessoal precisa de um bolso.");
+      }
       r = addMovement({
         at,
         kind,
@@ -244,7 +247,7 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
         method,
         responsible,
         note,
-        envelopeId: entityId === "pessoal" ? envelopeId : undefined,
+        envelopeId: entityId === "pessoal" && isBaseCurrency(fromAcc) ? envelopeId : undefined,
         category: entityId === "cw" ? category : undefined,
         projectId: linkedProject || undefined,
       });
@@ -425,7 +428,9 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
           ) : (
             <div className="move-ficou move-ficou--valor">
               <label className="move-ficou__cell move-ficou__cell--input block max-w-[16rem]">
-                <span className="move-ficou__kicker">Montante (Kz)</span>
+                <span className="move-ficou__kicker">
+                  Montante ({currencyLabel(accountCurrency(state.accounts.find((a) => a.id === (fromId || toId))))})
+                </span>
                 <input
                   className="move-ficou__input num"
                   value={amount}
@@ -464,13 +469,13 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
                         }`}
                       >
                         {leg.role === "entra" ? "+" : "−"}
-                        {kz(impact.amount!)}
+                        {formatMoney(impact.amount!, accountCurrency(state.accounts.find((a) => a.id === leg.id)))}
                       </span>
                     </div>
                     <p className="move-impact__path num">
-                      {kz(leg.before)}
+                      {formatMoney(leg.before, accountCurrency(state.accounts.find((a) => a.id === leg.id)))}
                       <span className="move-impact__path-arrow">→</span>
-                      {kz(leg.after)}
+                      {formatMoney(leg.after, accountCurrency(state.accounts.find((a) => a.id === leg.id)))}
                     </p>
                   </li>
                 ))}
@@ -509,7 +514,7 @@ export function MoveForm({ defaultEntity }: { defaultEntity?: EntityId }) {
             <Select value={costNature} onChange={setCostNature} options={COST_NATURE_OPTIONS} />
           </label>
         )}
-        {entityId === "pessoal" && kind === "despesa" && (
+        {entityId === "pessoal" && kind === "despesa" && isBaseCurrency(state.accounts.find((a) => a.id === fromId)) && (
           <label className="field-label col-span-full sm:col-span-2">
             Bolso
             <Select value={envelopeId} onChange={setEnvelopeId} options={envelopeOptions} />

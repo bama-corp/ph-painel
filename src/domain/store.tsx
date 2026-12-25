@@ -77,6 +77,7 @@ import {
   writePrefs,
 } from "./cloudPrefs";
 import { normalizeNotebookEntry } from "./cadernoNotebook";
+import { applyAddAccount, applyRemoveAccount, type AccountDraft } from "./accounts";
 import { roundKz, todayIso, uid } from "./money";
 import {
   applyEditMovement,
@@ -147,6 +148,8 @@ type Store = {
   setAccountOpening: (id: string, opening: number) => void;
   /** Escreve o saldo do extracto: opening se sem ledger, senão ajuste auditado. */
   reconcileAccountBalance: (id: string, target: number) => OpeningEditResult;
+  addAccount: (draft: AccountDraft) => { ok: true; id: string } | { ok: false; reason: string };
+  removeAccount: (id: string) => { ok: true } | { ok: false; reason: string };
   setClient: (id: string, patch: Partial<RoveClient>) => void;
   addClient: (c: Omit<RoveClient, "id">) => void;
   allocate: (parts: { envelopeId: string; amount: number }[]) => AllocateResult;
@@ -618,6 +621,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const result = applyReconcileAccountBalance(stateRef.current, id, target);
       if (result.ok) commitState(result.state);
       return result;
+    },
+    addAccount: (draft) => {
+      const result = applyAddAccount(stateRef.current, draft);
+      if (!result.ok) return { ok: false as const, reason: result.reason };
+      commitState(result.state);
+      return { ok: true as const, id: result.id };
+    },
+    removeAccount: (id) => {
+      const result = applyRemoveAccount(stateRef.current, id);
+      if (!result.ok) return { ok: false as const, reason: result.reason };
+      commitState(result.state);
+      return { ok: true as const };
     },
     setClient: (id, patch) =>
       setState((s) => ({

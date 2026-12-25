@@ -1,17 +1,20 @@
 import { useState } from "react";
-import { kz, parseKzInput } from "../domain/money";
+import { formatMoney, kz, parseKzInput } from "../domain/money";
 
 export function Money({
   n,
   tone,
   large,
   medium,
+  currency,
 }: {
   n: number;
   tone?: "in" | "out" | "mute" | "plain";
   large?: boolean;
   /** Número de cartão / KPI. */
   medium?: boolean;
+  /** Em falta = Kz. */
+  currency?: string;
 }) {
   // Zero não é ganho nem perda: fica neutro para a cor só marcar o que mexeu.
   const zero = Math.abs(n) < 0.005 && (tone === "in" || tone === "out");
@@ -34,7 +37,7 @@ export function Money({
             : ""
       } ${color}`}
     >
-      {kz(n)}
+      {currency ? formatMoney(n, currency) : kz(n)}
     </span>
   );
 }

@@ -33,7 +33,7 @@ export const COMPANIES: CompanyId[] = ["cw", "rove", "picasso", "ph"];
 export type OwnershipClass = "own" | "custody" | "company";
 
 /** Versão actual do schema persistido. */
-export const SCHEMA_VERSION = 33;
+export const SCHEMA_VERSION = 34;
 
 /** Conta / cartão no cofre bancário (dados sensíveis — cifrados na nuvem em produção). */
 export type BankVaultItem = {
@@ -72,7 +72,7 @@ export type MovementKind =
   | "pagamento_party"
   | "cobranca_party";
 
-export type AccountKind = "banco" | "caixa" | "cofre" | "stand";
+export type AccountKind = "banco" | "caixa" | "cofre" | "stand" | "cartao" | "aplicativo";
 
 export type LiquidityAccount = {
   id: string;
@@ -80,6 +80,10 @@ export type LiquidityAccount = {
   name: string;
   kind: AccountKind;
   opening: number;
+  /** ISO 4217. Em falta = AOA (Kz). */
+  currency?: string;
+  /** Onde o dinheiro está: VISA, Airtm, PayPal, PayPay… */
+  app?: string;
 };
 
 export type Envelope = {

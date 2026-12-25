@@ -10,9 +10,18 @@ import {
   partyOf,
   personalOwnLiquidity,
 } from "../domain/engine";
+import {
+  ACCOUNT_KINDS,
+  accountCurrency,
+  accountMeta,
+  currencyLabel,
+  isBaseCurrency,
+  SUGGESTED_APPS,
+  SUGGESTED_CURRENCIES,
+} from "../domain/accounts";
 import { formatDatePt, parseKzInput } from "../domain/money";
 import { useStore } from "../domain/store";
-import type { OwnershipClass, Party } from "../domain/types";
+import type { AccountKind, AppState, LiquidityAccount, OwnershipClass, Party } from "../domain/types";
 import { Money } from "../ui/Money";
 import { MoveForm } from "../ui/MoveForm";
 import { Mark, PageHeader, Section, Stat, TotalRow } from "../ui/Page";
@@ -35,6 +44,8 @@ export function Contas() {
     collectParty,
     addParty,
     removeParty,
+    addAccount,
+    removeAccount,
   } = useStore();
   const [extractErr, setExtractErr] = useState<Record<string, string>>({});
 
@@ -124,21 +135,22 @@ export function Contas() {
                 <div className="liq-row">
                   <span className="liq-name">
                     {a.name}
+                    <span className="mt-0.5 block text-[0.75rem] font-normal text-ink/60">{accountMeta(a)}</span>
                     {over ? <span className="badge-atrasado ml-2 align-middle">Custódia a mais</span> : null}
                   </span>
                   <span className="liq-cell" data-label="Total">
-                    <Money n={total} />
+                    <Money n={total} currency={accountCurrency(a)} />
                   </span>
                   <span className="liq-cell" data-label="Custódia">
-                    <Money n={cust} tone="mute" />
+                    <Money n={cust} tone="mute" currency={accountCurrency(a)} />
                   </span>
                   <span className="liq-cell" data-label="Teu">
-                    <Money n={own} tone={own > 0 ? "plain" : "mute"} />
+                    <Money n={own} tone={own > 0 ? "plain" : "mute"} currency={accountCurrency(a)} />
                   </span>
                 </div>
                 <label className="mt-2 flex max-w-xs flex-col gap-1 sm:mt-1.5">
                   <span className="shrink-0 text-[0.8rem] font-medium text-ink/60">
-                    Saldo no extracto (Kz)
+                    Saldo no extracto ({currencyLabel(accountCurrency(a))})
                   </span>
                   <input
                     key={`${a.id}-extract-${total}`}
@@ -188,6 +200,11 @@ export function Contas() {
             );
           })}
         </ul>
+        <AddAccountForm
+          onAdd={(draft) => addAccount({ ...draft, entityId: "pessoal" })}
+          onRemove={removeAccount}
+          removable={personalAccounts.filter((a) => a.id.startsWith("acc_"))}
+        />
         <TotalRow label="Teu (próprio)" mark="pine">
           <Money n={teuTotal} />
         </TotalRow>
@@ -198,6 +215,11 @@ export function Contas() {
           <span>
             Bruto nos bancos: <Money n={liq} tone="mute" />
           </span>
+          {foreignTotals(state, personalAccounts).map((row) => (
+            <span key={row.currency}>
+              {row.currency}: <Money n={row.total} tone="mute" currency={row.currency} />
+            </span>
+          ))}
         </p>
       </Section>
 
@@ -207,14 +229,14 @@ export function Contas() {
           <Select
             value={accountId}
             onChange={setAccountId}
-            options={personalAccounts.map((a) => ({
+            options={personalAccounts.filter(isBaseCurrency).map((a) => ({
               value: a.id,
               label: `${a.name} · teu ${ownLiquidityOf(state, a.id).toLocaleString("pt-PT")}`,
             }))}
           />
         </label>
         <p className="mt-2 text-xs leading-relaxed text-ink/70">
-          Nesta conta: total <Money n={cashNaConta} tone="mute" /> · custódia{" "}
+          Nesta conta: total <Money n={cashNaConta} tone="mute" currency={accountCurrency(state.accounts.find((a) => a.id === accountId))} /> · custódia{" "}
           <Money n={custodiaNaConta} tone="mute" /> · teu <Money n={teuNaConta} tone="mute" />.
           Dívida própria sai do «teu». Custódia devolve-se na conta onde está marcada.
         </p>
@@ -285,7 +307,7 @@ export function Contas() {
       >
         <AddPartyForm
           side="pagar"
-          accounts={personalAccounts.map((a) => ({ id: a.id, name: a.name }))}
+          accounts={personalAccounts.filter(isBaseCurrency).map((a) => ({ id: a.id, name: a.name }))}
           onAdd={(draft) => addParty({ ...draft, ownership: "custody" })}
           forceCustody
         />
@@ -312,7 +334,7 @@ export function Contas() {
                     ? `Sai de «${personalAccounts.find((a) => a.id === p.heldInAccountId)?.name ?? p.heldInAccountId}». O «teu» nessa conta mantém-se.`
                     : "Escolhe primeiro a conta onde está este dinheiro."
                 }
-                accounts={personalAccounts.map((a) => ({ id: a.id, name: a.name }))}
+                accounts={personalAccounts.filter(isBaseCurrency).map((a) => ({ id: a.id, name: a.name }))}
                 onSetHeldAccount={(id) => setParty(p.id, { heldInAccountId: id || undefined })}
                 onRemove={() => removeParty(p.id)}
               />
@@ -626,5 +648,181 @@ function PartyRow({
       )}
       {err ? <p className="mt-1 text-xs text-rust">{err}</p> : null}
     </li>
+  );
+}
+
+function foreignTotals(state: AppState, accounts: LiquidityAccount[]) {
+  const map = new Map<string, number>();
+  for (const a of accounts) {
+    if (isBaseCurrency(a)) continue;
+    const code = accountCurrency(a);
+    map.set(code, (map.get(code) ?? 0) + liquidityOf(state, a.id));
+  }
+  return [...map.entries()].map(([currency, total]) => ({ currency, total }));
+}
+
+function AddAccountForm({
+  onAdd,
+  onRemove,
+  removable,
+}: {
+  onAdd: (draft: {
+    name: string;
+    kind: AccountKind;
+    currency: string;
+    app?: string;
+    opening: number;
+  }) => { ok: true; id: string } | { ok: false; reason: string };
+  onRemove: (id: string) => { ok: true } | { ok: false; reason: string };
+  removable: LiquidityAccount[];
+}) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<AccountKind>("aplicativo");
+  const [app, setApp] = useState("");
+  const [currency, setCurrency] = useState("AOA");
+  const [otherCurrency, setOtherCurrency] = useState("");
+  const [opening, setOpening] = useState("");
+  const [err, setErr] = useState("");
+  const needsApp = kind === "aplicativo" || kind === "cartao";
+
+  function reset() {
+    setName("");
+    setKind("aplicativo");
+    setApp("");
+    setCurrency("AOA");
+    setOtherCurrency("");
+    setOpening("");
+    setErr("");
+    setOpen(false);
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const code = currency === "outra" ? otherCurrency : currency;
+    const saldo = opening.trim() ? parseKzInput(opening) : 0;
+    if (saldo == null) {
+      setErr("Saldo inicial inválido.");
+      return;
+    }
+    const result = onAdd({
+      name,
+      kind,
+      currency: code,
+      app: needsApp ? app : app || undefined,
+      opening: saldo,
+    });
+    if (!result.ok) {
+      setErr(result.reason);
+      return;
+    }
+    reset();
+  }
+
+  return (
+    <div className="mt-6">
+      {!open ? (
+        <button type="button" className="btn-solid" onClick={() => setOpen(true)}>
+          Adicionar conta
+        </button>
+      ) : (
+        <form className="panel max-w-xl space-y-3" onSubmit={submit}>
+          <p className="font-display text-lg tracking-tight">Nova conta</p>
+          <p className="text-sm text-ink/70">
+            Banco, cartão ou aplicativo — VISA, Airtm, PayPal, PayPay — e a moeda em que o saldo está.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="field-label m-0">
+              Nome
+              <input className="field m-0" value={name} onChange={(e) => setName(e.target.value)} placeholder="Airtm" />
+            </label>
+            <label className="field-label m-0">
+              Onde está
+              <Select
+                value={kind}
+                onChange={(v) => setKind(v as AccountKind)}
+                options={ACCOUNT_KINDS.map((k) => ({ value: k.id, label: k.label }))}
+              />
+            </label>
+            <label className="field-label m-0">
+              Aplicativo ou cartão
+              <input
+                className="field m-0"
+                list="conta-apps"
+                value={app}
+                onChange={(e) => setApp(e.target.value)}
+                placeholder={needsApp ? "Airtm, VISA, PayPay…" : "Opcional"}
+              />
+              <datalist id="conta-apps">
+                {SUGGESTED_APPS.map((item) => (
+                  <option key={item} value={item} />
+                ))}
+              </datalist>
+            </label>
+            <label className="field-label m-0">
+              Moeda
+              <Select
+                value={currency}
+                onChange={setCurrency}
+                options={[
+                  ...SUGGESTED_CURRENCIES.map((c) => ({ value: c.id, label: c.label })),
+                  { value: "outra", label: "Outra" },
+                ]}
+              />
+            </label>
+            {currency === "outra" ? (
+              <label className="field-label m-0">
+                Código da moeda
+                <input
+                  className="field m-0 uppercase"
+                  value={otherCurrency}
+                  onChange={(e) => setOtherCurrency(e.target.value)}
+                  placeholder="GBP"
+                  maxLength={3}
+                />
+              </label>
+            ) : null}
+            <label className="field-label m-0">
+              Saldo inicial
+              <input
+                className="field num m-0"
+                value={opening}
+                onChange={(e) => setOpening(e.target.value)}
+                inputMode="decimal"
+                placeholder="0"
+              />
+            </label>
+          </div>
+          {err ? <p className="text-sm text-rust">{err}</p> : null}
+          <div className="flex gap-2">
+            <button type="submit" className="btn-solid">
+              Guardar conta
+            </button>
+            <button type="button" className="btn-ghost" onClick={reset}>
+              Cancelar
+            </button>
+          </div>
+        </form>
+      )}
+      {removable.length > 0 ? (
+        <ul className="mt-3 space-y-1">
+          {removable.map((a) => (
+            <li key={a.id} className="flex items-center gap-3 text-sm text-ink/75">
+              <span>{a.name}</span>
+              <button
+                type="button"
+                className="text-ink/60 hover:text-rust"
+                onClick={() => {
+                  const r = onRemove(a.id);
+                  if (!r.ok) setErr(r.reason);
+                }}
+              >
+                Remover
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
