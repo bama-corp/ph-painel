@@ -7,6 +7,7 @@ import {
   type Task,
 } from "../domain/tasks";
 import { eventAlertPhase, eventStartMs, eventHasTime } from "../domain/calendarEvents";
+import { routineTaskSpent } from "../domain/routineDayTasks";
 import { dueUrgency, dueUrgencyClass } from "../domain/tasksReview";
 import { Mark } from "./Page";
 import { PagedList } from "./Pager";
@@ -102,8 +103,8 @@ export function CalendarBoard({
   }, [detail, selectedId]);
 
   const open = useMemo(
-    () => tasks.filter((t) => t.status !== "feita"),
-    [tasks],
+    () => tasks.filter((t) => t.status !== "feita" && !routineTaskSpent(t, today)),
+    [tasks, today],
   );
   const undated = useMemo(() => open.filter((t) => !t.due), [open]);
   const byDue = useMemo(() => {

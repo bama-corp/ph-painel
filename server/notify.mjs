@@ -238,7 +238,13 @@ export function digestNotifyMeta(counts, todayYmdStr) {
  */
 export function buildTasksDigest(tasks, opts = {}) {
   const today = opts.today || todayYmd();
-  const open = (tasks || []).filter((t) => t && t.status !== "feita" && !isEvent(t));
+  const spentRoutine = (t) => {
+    const id = String(t.routineId || t.routine_id || "").trim();
+    if (!id) return false;
+    const day = String(t.due || t.at || "").slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(day) && day < today;
+  };
+  const open = (tasks || []).filter((t) => t && t.status !== "feita" && !isEvent(t) && !spentRoutine(t));
   const dayTasks = open
     .filter((t) => t.focusToday || (t.due && t.due <= today))
     .sort((a, b) => {

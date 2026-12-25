@@ -1,5 +1,6 @@
 import { activeCompanies } from "./companies";
 import { entityMeta } from "./labels";
+import { routineTaskSpent } from "./routineDayTasks";
 import type { AppState, EntityId } from "./types";
 import { COMPANIES } from "./types";
 import { ENTITY } from "./labels";
@@ -579,8 +580,8 @@ export function saveTasks(tasks: Task[]) {
   localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks));
 }
 
-export function tasksOf(tasks: Task[], entityId: EntityId) {
-  return tasks.filter((t) => t.entityId === entityId && !isEventTask(t));
+export function tasksOf(tasks: Task[], entityId: EntityId, today = new Date().toISOString().slice(0, 10)) {
+  return tasks.filter((t) => t.entityId === entityId && !isEventTask(t) && !routineTaskSpent(t, today));
 }
 
 /** Conjuntos presentes nesta entidade (com contagem de abertas). */

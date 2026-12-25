@@ -3,6 +3,7 @@
  * Não aplica sozinho: a UI confirma antes de gravar.
  */
 import type { EntityId } from "./types";
+import { routineTaskSpent } from "./routineDayTasks";
 import {
   createSubtask,
   type Task,
@@ -128,7 +129,8 @@ function parseDueToken(text: string): string | null {
 }
 
 function openTasks(tasks: Task[]) {
-  return tasks.filter((t) => t.status !== "feita" && t.bundle !== "eventos");
+  const today = todayYmd();
+  return tasks.filter((t) => t.status !== "feita" && t.bundle !== "eventos" && !routineTaskSpent(t, today));
 }
 
 function matchTasks(tasks: Task[], query: string, entity?: EntityId): Task[] {

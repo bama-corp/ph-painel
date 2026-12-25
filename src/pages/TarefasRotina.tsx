@@ -16,6 +16,7 @@ import {
   type Routine,
   type Weekday,
 } from "../domain/routines";
+import { routineIdleLabel } from "../domain/routineDayTasks";
 import { useRoutines } from "../domain/routinesStore";
 import { LEARNING_AXES, LIFE_ROUTINE_RULES, TCC_90_PHASES } from "../domain/lifeRoutine";
 import {
@@ -387,6 +388,9 @@ export function TarefasRotina() {
                         <p className={`mt-1 whitespace-pre-wrap text-sm leading-relaxed text-ink/70 ${open ? "" : "line-clamp-2"}`}>
                           {r.note}
                         </p>
+                      ) : null}
+                      {r.active && !done && routineIdleLabel(r, ymd) ? (
+                        <p className="mt-1 text-sm text-rust">{routineIdleLabel(r, ymd)}</p>
                       ) : null}
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">

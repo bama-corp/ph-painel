@@ -17,6 +17,7 @@ import {
   type TaskQuadrant,
   type TaskStatus,
 } from "../domain/tasks";
+import { routineTaskSpent } from "../domain/routineDayTasks";
 import { dueUrgency, dueUrgencyClass, dueUrgencyLabel } from "../domain/tasksReview";
 import { useTasks } from "../domain/tasksStore";
 import { CalendarAlertStrip, CalendarUpcoming } from "../ui/CalendarUpcoming";
@@ -89,7 +90,8 @@ export function TarefasCalendario() {
   const [ntfyBusy, setNtfyBusy] = useState(false);
 
   const selected = selectedId ? (tasks.find((t) => t.id === selectedId) ?? null) : null;
-  const deadlines = tasks.filter((t) => !isEventTask(t));
+  const today = todayIso();
+  const deadlines = tasks.filter((t) => !isEventTask(t) && !routineTaskSpent(t, today));
   const events = tasks.filter((t) => isEventTask(t));
 
   async function onNtfy() {

@@ -35,6 +35,7 @@ import {
   minutesUntil,
   upcomingTimedEvents,
 } from "./calendarEvents";
+import { routineTaskSpent } from "./routineDayTasks";
 import { isEventTask, rankByImpact, tasksPathFor, type Task } from "./tasks";
 import { isOpenTask, tasksFocusToday, tasksInbox, tasksOverdue } from "./tasksReview";
 import type { AppState, EntityId } from "./types";
@@ -398,7 +399,7 @@ export function tasksBrief(
   }
 
   const foco = tasksFocusToday(tasks, entityId).filter(isOpenTask)[0];
-  const abertas = tasks.filter((t) => t.entityId === entityId && isOpenTask(t));
+  const abertas = tasks.filter((t) => t.entityId === entityId && isOpenTask(t) && !routineTaskSpent(t, ymd));
   if (foco) {
     out.push({
       id: "foco",

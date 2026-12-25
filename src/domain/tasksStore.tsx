@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { notifyExperienceTaskDone } from "./experienciaBridge";
+import { routineTaskSpent } from "./routineDayTasks";
 import { readPhaseProjects } from "./projectPhaseBridge";
 import { phaseActionBlock } from "./projectPhaseFlow";
 import { setProjectRemovedListener } from "./projectTasksBridge";
@@ -101,6 +102,8 @@ type TasksApi = {
   remove: (id: string) => void;
   /** Volta a pôr uma tarefa que acabou de ser apagada. */
   restore: (task: Task) => void;
+  /** Tira as tarefas da rotina cujo dia já passou. O registo fica no histórico da rotina. */
+  expireSpentRoutineTasks: (today: string) => number;
   pushNow: () => Promise<void>;
 };
 
@@ -538,6 +541,19 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     [markPendingDelete, persistLocal, scheduleFlush],
   );
 
+  const expireSpentRoutineTasks = useCallback(
+    (today: string) => {
+      const victims = tasksRef.current.filter((t) => routineTaskSpent(t, today));
+      if (victims.length === 0) return 0;
+      const ids = new Set(victims.map((t) => t.id));
+      persistLocal(tasksRef.current.filter((t) => !ids.has(t.id)));
+      queueDeletes([...ids]);
+      scheduleFlush();
+      return ids.size;
+    },
+    [persistLocal, queueDeletes, scheduleFlush],
+  );
+
   const removeForProject = useCallback(
     (projectId: string) => {
       const pid = projectId.trim();
@@ -569,6 +585,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       update,
       remove,
       restore,
+      expireSpentRoutineTasks,
       pushNow,
     }),
     [
@@ -582,6 +599,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       update,
       remove,
       restore,
+      expireSpentRoutineTasks,
       pushNow,
     ],
   );

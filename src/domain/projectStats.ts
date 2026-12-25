@@ -1,6 +1,7 @@
 /** Métricas de gestão de projectos a partir das tarefas já existentes. */
 import { phaseLockReason } from "./projectPhaseFlow";
 import type { Project } from "./projects";
+import { routineTaskSpent } from "./routineDayTasks";
 import {
   KANBAN_COLUMNS,
   STATUS_LABEL,
@@ -48,8 +49,8 @@ export function tasksOfProject(tasks: Task[], projectId: string): Task[] {
 }
 
 export function projectStats(project: Project, tasks: Task[]): ProjectStats {
-  const mine = tasksOfProject(tasks, project.id);
   const today = todayIso();
+  const mine = tasksOfProject(tasks, project.id).filter((t) => !routineTaskSpent(t, today));
   const openTasks = mine.filter((t) => t.status !== "feita");
   const doneTasks = mine.filter((t) => t.status === "feita");
 

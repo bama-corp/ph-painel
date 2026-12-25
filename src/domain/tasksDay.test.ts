@@ -41,12 +41,14 @@ describe("dayGroups", () => {
     task("solta"),
     task("feita", { due: "2026-12-01", status: "feita" }),
     task("foco", { due: "2026-12-01", focusToday: true }),
+    task("rotina-ontem", { due: "2026-12-22", routineId: "r1" }),
   ];
 
   it("põe cada tarefa aberta num só grupo", () => {
     const g = dayGroups(tasks, HOJE, "foco");
     const ids = (list: Task[]) => list.map((t) => t.id);
     expect(ids(g.overdue)).toEqual(["velha", "ontem"]);
+    expect(ids(g.overdue)).not.toContain("rotina-ontem");
     expect(ids(g.today)).toEqual(["hoje"]);
     expect(ids(g.next)).toEqual(["em7"]);
     expect(ids(g.inbox)).toEqual(["caixa"]);

@@ -1,4 +1,5 @@
 import { formatDatePt } from "./money";
+import { routineTaskSpent } from "./routineDayTasks";
 import { WEEKDAY_LABEL, isoWeekday } from "./routines";
 import { rankByImpact, type Task } from "./tasks";
 
@@ -32,7 +33,7 @@ export function relativeDue(due: string, today: string): string {
 /** A prioridade do dia. Se por algum motivo houver mais do que uma, fica a de maior impacto. */
 export function dayPriority(tasks: Task[], today: string): Task | null {
   return rankByImpact(
-    tasks.filter((t) => t.focusToday && t.status !== "feita"),
+    tasks.filter((t) => t.focusToday && t.status !== "feita" && !routineTaskSpent(t, today)),
     today,
   )[0] ?? null;
 }
@@ -52,7 +53,7 @@ export type DayGroups = {
 export function dayGroups(tasks: Task[], today: string, priorityId?: string): DayGroups {
   const out: DayGroups = { overdue: [], today: [], next: [], inbox: [], later: [] };
   for (const t of tasks) {
-    if (t.status === "feita" || t.id === priorityId) continue;
+    if (t.status === "feita" || t.id === priorityId || routineTaskSpent(t, today)) continue;
     const n = daysBetween(today, t.due);
     if (n !== null && n < 0) out.overdue.push(t);
     else if (n === 0 || t.focusToday) out.today.push(t);

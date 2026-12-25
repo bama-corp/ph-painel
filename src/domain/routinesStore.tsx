@@ -38,6 +38,7 @@ import {
   pushRemoteRoutine,
   pushRemoteRoutines,
 } from "./routinesRemote";
+import { routineDoneFromTasks, routineTaskDay } from "./routineDayTasks";
 import { loadRoutineHistory, recordRoutineDays, saveRoutineHistory } from "./routineHistory";
 import { dropDeletedElsewhere, settleSent } from "./syncLists";
 import type { TaskArea, TaskDayBlock } from "./tasks";
@@ -124,7 +125,7 @@ function alreadySpawnedToday(tasks: { routineId: string; due: string; at: string
 }
 
 export function RoutinesProvider({ children }: { children: ReactNode }) {
-  const { tasks, add: addTask, syncStatus: tasksSync } = useTasks();
+  const { tasks, add: addTask, setStatus, expireSpentRoutineTasks, syncStatus: tasksSync } = useTasks();
   const [routines, setRoutines] = useState<Routine[]>(() => {
     const loaded = loadRoutines();
     return lifeRoutineSeedPending() ? applyLifeRoutineSeed(loaded) : loaded;
@@ -401,6 +402,15 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
             })
           : r,
       );
+      if (patch.doneYmd !== undefined) {
+        const day = normalizeYmd(patch.doneYmd);
+        const ymd = day || todayYmd();
+        const spawned = tasks.find((t) => t.routineId === id && routineTaskDay(t) === ymd);
+        if (spawned) {
+          if (day && spawned.status !== "feita") setStatus(spawned.id, "feita");
+          if (!day && spawned.status === "feita") setStatus(spawned.id, "para_fazer");
+        }
+      }
       const timeChanged =
         patch.startsAt !== undefined ||
         patch.timeboxMin !== undefined ||
@@ -424,7 +434,7 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
       persist(laid, dirty);
       return { ok: true };
     },
-    [persist],
+    [persist, setStatus, tasks],
   );
 
   const remove: RoutinesApi["remove"] = useCallback(
@@ -514,6 +524,24 @@ export function RoutinesProvider({ children }: { children: ReactNode }) {
     const after = recordRoutineDays(before, routines, todayYmd());
     if (after !== before) saveRoutineHistory(after);
   }, [routines, syncStatus]);
+
+  // A tarefa da rotina só vale no dia. Depois disso sai da lista; o falhanço fica no histórico.
+  useEffect(() => {
+    if (tasksSync === "loading") return;
+    if (syncStatus !== "synced" && syncStatus !== "local") return;
+    const ymd = todayYmd();
+    const routinesNow = routinesRef.current;
+    const synced = routinesNow.map((r) => {
+      const doneYmd = routineDoneFromTasks(r.id, r.doneYmd, tasks, ymd);
+      return doneYmd === r.doneYmd ? r : touchRoutine({ ...r, doneYmd });
+    });
+    const dirty = synced.filter((r, i) => r !== routinesNow[i]).map((r) => r.id);
+    if (dirty.length) {
+      persist(synced, dirty);
+      return;
+    }
+    expireSpentRoutineTasks(ymd);
+  }, [expireSpentRoutineTasks, persist, routines, syncStatus, tasks, tasksSync]);
 
   const value = useMemo(
     () => ({

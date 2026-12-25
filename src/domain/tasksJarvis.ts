@@ -13,6 +13,7 @@ import {
   type Task,
   type TaskDayBlock,
 } from "./tasks";
+import { routineTaskSpent } from "./routineDayTasks";
 import { dueUrgency, todayYmd, weekRangeYmd } from "./tasksReview";
 import type { EntityId } from "./types";
 
@@ -61,8 +62,8 @@ function ent(id: string) {
   return ENTITY_SHORT[id] ?? id;
 }
 
-function workTasks(tasks: Task[]) {
-  return tasks.filter((t) => t.status !== "feita" && t.bundle !== EVENT_BUNDLE);
+function workTasks(tasks: Task[], today = todayYmd()) {
+  return tasks.filter((t) => t.status !== "feita" && t.bundle !== EVENT_BUNDLE && !routineTaskSpent(t, today));
 }
 
 function daysAgo(iso: string, today: string): number {
