@@ -11,6 +11,15 @@ import {
   formatRefLine,
   pageRefFromLocation,
 } from "../domain/cadernoNotebook";
+import {
+  CADERNO_DRAFT_EVENT,
+  clearCadernoDraft,
+  draftFromFab,
+  draftHasContent,
+  readCadernoDraft,
+  sameCadernoDraft,
+  writeCadernoDraft,
+} from "../domain/cadernoDraft";
 import { stripRefLine } from "../domain/cadernoFormat";
 import { formatDatePt, todayIso } from "../domain/money";
 import { useProjects } from "../domain/projectsStore";
@@ -18,6 +27,7 @@ import { useStore } from "../domain/store";
 import type { NotebookEntry, NotebookRef } from "../domain/types";
 import { CadernoEditor } from "./CadernoEditor";
 import { CadernoNoteBody } from "./CadernoNoteBody";
+import { useConfirm } from "./ConfirmDialog";
 import { useAssistantSheet } from "./useAssistantSheet";
 
 function mergeRefs(existing: NotebookRef[] | undefined, extra: NotebookRef): NotebookRef[] {
@@ -40,14 +50,16 @@ export function CadernoFab({ fabClassName = "" }: { fabClassName?: string }) {
   const place = useMemo(() => cadernoPlaceFromPath(pathname), [pathname]);
   const { state, addNote, setNote, removeNote } = useStore();
   const { projects } = useProjects();
+  const confirm = useConfirm();
 
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [hereOnly, setHereOnly] = useState(false);
   const [query, setQuery] = useState("");
-  const [draft, setDraft] = useState("");
-  const [draftRefs, setDraftRefs] = useState<NotebookRef[]>([]);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const boot = useRef(readCadernoDraft());
+  const [draft, setDraft] = useState(boot.current.text);
+  const [draftRefs, setDraftRefs] = useState<NotebookRef[]>(boot.current.refs);
+  const [editingId, setEditingId] = useState<string | null>(boot.current.editingId);
   const [pendingRef, setPendingRef] = useState<NotebookRef | null>(null);
 
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -96,9 +108,61 @@ export function CadernoFab({ fabClassName = "" }: { fabClassName?: string }) {
     setDraft("");
     setDraftRefs([]);
     setEditingId(null);
+    clearCadernoDraft();
   }
 
-  function startEdit(n: NotebookEntry) {
+  const unsaved = draftHasContent(draftFromFab(draft, draftRefs, editingId));
+
+  useEffect(() => {
+    const stored = readCadernoDraft();
+    const next = draftFromFab(draft, draftRefs, editingId);
+    if (stored.text === draft) {
+      next.title = stored.title;
+      next.body = stored.body;
+    }
+    if (sameCadernoDraft(next, stored)) return;
+    writeCadernoDraft(next);
+  }, [draft, draftRefs, editingId]);
+
+  useEffect(() => {
+    function sync() {
+      const stored = readCadernoDraft();
+      setDraft((cur) => (cur === stored.text ? cur : stored.text));
+      setDraftRefs((cur) => (JSON.stringify(cur) === JSON.stringify(stored.refs) ? cur : stored.refs));
+      setEditingId((cur) => (cur === stored.editingId ? cur : stored.editingId));
+    }
+    window.addEventListener(CADERNO_DRAFT_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(CADERNO_DRAFT_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+
+  async function discardDraft() {
+    const yes = await confirm({
+      eyebrow: "Caderno",
+      title: editingId ? "Cancelar a edição?" : "Descartar o rascunho?",
+      body: "O texto por guardar sai do Caderno.",
+      confirmLabel: editingId ? "Cancelar edição" : "Descartar",
+      danger: true,
+    });
+    if (!yes) return;
+    resetDraft();
+  }
+
+  async function startEdit(n: NotebookEntry) {
+    if (unsaved && editingId !== n.id) {
+      const yes = await confirm({
+        eyebrow: "Caderno",
+        title: "Há texto por guardar",
+        body: "Se abrires esta nota, o rascunho actual perde-se.",
+        confirmLabel: "Abrir na mesma",
+        cancelLabel: "Manter o rascunho",
+        danger: false,
+      });
+      if (!yes) return;
+    }
     setEditingId(n.id);
     setDraft(n.body ? `${n.title}\n${n.body}` : n.title);
     setDraftRefs(n.refs ?? []);
@@ -254,6 +318,7 @@ export function CadernoFab({ fabClassName = "" }: { fabClassName?: string }) {
                 </ul>
               ) : null}
               <div className="caderno-write-actions">
+                {unsaved ? <span className="caderno-draft-flag">Rascunho</span> : null}
                 <button type="submit" className="text-ink hover:underline">
                   {editingId ? "Guardar" : "Guardar nota"}
                 </button>
@@ -266,9 +331,9 @@ export function CadernoFab({ fabClassName = "" }: { fabClassName?: string }) {
                     Ligar a esta página
                   </button>
                 )}
-                {editingId ? (
-                  <button type="button" className="text-ink/55 hover:text-ink" onClick={resetDraft}>
-                    Cancelar
+                {unsaved ? (
+                  <button type="button" className="text-ink/55 hover:text-ink" onClick={() => void discardDraft()}>
+                    {editingId ? "Cancelar" : "Descartar"}
                   </button>
                 ) : null}
               </div>
@@ -313,7 +378,7 @@ export function CadernoFab({ fabClassName = "" }: { fabClassName?: string }) {
                       </ul>
                     ) : null}
                     <div className="caderno-note-actions">
-                      <button type="button" onClick={() => startEdit(n)}>
+                      <button type="button" onClick={() => void startEdit(n)}>
                         Editar
                       </button>
                       <button
@@ -338,12 +403,12 @@ export function CadernoFab({ fabClassName = "" }: { fabClassName?: string }) {
       <button
         type="button"
         className={`caderno-fab pointer-events-auto flex h-12 w-12 items-center justify-center border bg-paper text-ink shadow-md sm:h-11 sm:w-11 ${
-          pendingRef ? "border-copper" : "border-ink/20 hover:border-ink"
+          pendingRef || unsaved ? "border-copper" : "border-ink/20 hover:border-ink"
         }`}
-        aria-label={open ? "Fechar caderno" : "Abrir caderno"}
+        aria-label={open ? "Fechar caderno" : unsaved ? "Abrir caderno · rascunho" : "Abrir caderno"}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        title="Caderno"
+        title={unsaved ? "Caderno · rascunho" : "Caderno"}
       >
         <span className="font-display text-lg font-semibold leading-none">C</span>
       </button>

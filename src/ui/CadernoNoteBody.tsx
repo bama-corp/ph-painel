@@ -48,9 +48,9 @@ export function CadernoNoteBody({ text, className = "" }: { text: string; classN
   while (i < lines.length) {
     const line = lines[i] ?? "";
     const heading = /^##\s+(.*)$/.exec(line);
-    const bullet = /^(?:·|[-*])\s+(.*)$/.exec(line);
-    const numbered = /^(\d+)[.)]\s+(.*)$/.exec(line);
-    const lettered = /^([a-z])[.)]\s+(.*)$/i.exec(line);
+    const bullet = /^(?:·|[-*])(?:\s+(.*))?$/.exec(line);
+    const numbered = /^(\d+)[.)](?:\s+(.*))?$/.exec(line);
+    const lettered = /^([a-z])[.)](?:\s+(.*))?$/i.exec(line);
 
     if (line.trim().startsWith("|") && i + 1 < lines.length && isTableSep(lines[i + 1] ?? "")) {
       const headers = splitRow(line);
@@ -93,36 +93,42 @@ export function CadernoNoteBody({ text, className = "" }: { text: string; classN
       continue;
     }
     if (bullet) {
-      nodes.push(
-        <p key={i} className="caderno-note-li">
-          <span aria-hidden>·</span>
-          <span>{inline(bullet[1] ?? "")}</span>
-        </p>,
-      );
+      if ((bullet[1] ?? "").trim()) {
+        nodes.push(
+          <p key={i} className="caderno-note-li">
+            <span aria-hidden>·</span>
+            <span>{inline(bullet[1] ?? "")}</span>
+          </p>,
+        );
+      }
       i += 1;
       continue;
     }
     if (numbered) {
-      nodes.push(
-        <p key={i} className="caderno-note-li">
-          <span className="num" aria-hidden>
-            {numbered[1]}.
-          </span>
-          <span>{inline(numbered[2] ?? "")}</span>
-        </p>,
-      );
+      if ((numbered[2] ?? "").trim()) {
+        nodes.push(
+          <p key={i} className="caderno-note-li">
+            <span className="num" aria-hidden>
+              {numbered[1]}.
+            </span>
+            <span>{inline(numbered[2] ?? "")}</span>
+          </p>,
+        );
+      }
       i += 1;
       continue;
     }
     if (lettered) {
-      nodes.push(
-        <p key={i} className="caderno-note-li">
-          <span className="num" aria-hidden>
-            {lettered[1]!.toLowerCase()}.
-          </span>
-          <span>{inline(lettered[2] ?? "")}</span>
-        </p>,
-      );
+      if ((lettered[2] ?? "").trim()) {
+        nodes.push(
+          <p key={i} className="caderno-note-li">
+            <span className="num" aria-hidden>
+              {lettered[1]!.toLowerCase()}.
+            </span>
+            <span>{inline(lettered[2] ?? "")}</span>
+          </p>,
+        );
+      }
       i += 1;
       continue;
     }

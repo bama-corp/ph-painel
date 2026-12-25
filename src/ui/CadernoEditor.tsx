@@ -1,6 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent, type MutableRefObject } from "react";
 import { htmlToMarkdown, markdownToHtml } from "../domain/cadernoFormat";
 import { CadernoFormatBar } from "./CadernoFormatBar";
+import { liftBlocks } from "./cadernoEditorDom";
 
 function closestFromSelection(selector: string): HTMLElement | null {
   const sel = window.getSelection();
@@ -13,6 +14,15 @@ function listItemEmpty(li: HTMLElement) {
   return !(li.textContent ?? "").replace(/\u00a0/g, " ").trim();
 }
 
+function placeCaret(node: Node, offset = 0) {
+  const range = document.createRange();
+  range.setStart(node, offset);
+  range.collapse(true);
+  const sel = window.getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(range);
+}
+
 function exitList(li: HTMLElement) {
   const list = li.parentElement;
   if (!list) return;
@@ -21,12 +31,33 @@ function exitList(li: HTMLElement) {
   list.after(p);
   li.remove();
   if (!list.querySelector("li")) list.remove();
-  const range = document.createRange();
-  range.setStart(p, 0);
-  range.collapse(true);
+  placeCaret(p, 0);
+}
+
+function continueList(li: HTMLElement) {
   const sel = window.getSelection();
-  sel?.removeAllRanges();
-  sel?.addRange(range);
+  if (!sel || sel.rangeCount === 0) return;
+  const range = sel.getRangeAt(0);
+  const after = range.cloneRange();
+  after.selectNodeContents(li);
+  after.setStart(range.endContainer, range.endOffset);
+  const frag = after.extractContents();
+  const next = document.createElement("li");
+  const emptyFrag =
+    !(frag.textContent ?? "").replace(/\u00a0/g, " ").trim() && !frag.querySelector("img,table,ul,ol");
+  if (emptyFrag) next.append(document.createElement("br"));
+  else next.append(frag);
+  if (listItemEmpty(li) && !li.querySelector("br")) li.append(document.createElement("br"));
+  li.after(next);
+  const caretAt = next.firstChild ?? next;
+  placeCaret(caretAt, 0);
+}
+
+function insertParagraphAfter(block: HTMLElement) {
+  const p = document.createElement("p");
+  p.append(document.createElement("br"));
+  block.after(p);
+  placeCaret(p, 0);
 }
 
 function removeClosestTable() {
@@ -35,12 +66,7 @@ function removeClosestTable() {
   const p = document.createElement("p");
   p.append(document.createElement("br"));
   table.replaceWith(p);
-  const range = document.createRange();
-  range.setStart(p, 0);
-  range.collapse(true);
-  const sel = window.getSelection();
-  sel?.removeAllRanges();
-  sel?.addRange(range);
+  placeCaret(p, 0);
   return true;
 }
 
@@ -59,15 +85,22 @@ export function CadernoEditor({
 }) {
   const innerRef = useRef<HTMLDivElement | null>(null);
   const lastEmitted = useRef(value);
+  const hydrated = useRef(false);
 
   function setEl(el: HTMLDivElement | null) {
     innerRef.current = el;
     if (editorRef) editorRef.current = el;
+    if (el && !hydrated.current) {
+      hydrated.current = true;
+      el.innerHTML = markdownToHtml(value);
+      lastEmitted.current = value;
+    }
   }
 
   function emit() {
     const el = innerRef.current;
     if (!el) return;
+    liftBlocks(el);
     const md = htmlToMarkdown(el.innerHTML);
     lastEmitted.current = md;
     onChange(md);
@@ -84,9 +117,18 @@ export function CadernoEditor({
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
       const li = closestFromSelection("li");
-      if (li && listItemEmpty(li)) {
+      if (li) {
         e.preventDefault();
-        exitList(li);
+        if (listItemEmpty(li)) exitList(li);
+        else continueList(li);
+        liftBlocks(innerRef.current!);
+        emit();
+        return;
+      }
+      const heading = closestFromSelection("h2");
+      if (heading) {
+        e.preventDefault();
+        insertParagraphAfter(heading);
         emit();
         return;
       }
@@ -108,14 +150,7 @@ export function CadernoEditor({
           }
           (table.querySelector("tbody") ?? table).append(next);
           const first = next.querySelector("td");
-          if (first) {
-            const range = document.createRange();
-            range.setStart(first, 0);
-            range.collapse(true);
-            const sel = window.getSelection();
-            sel?.removeAllRanges();
-            sel?.addRange(range);
-          }
+          if (first) placeCaret(first, 0);
           emit();
         }
       }

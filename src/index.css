@@ -2453,6 +2453,8 @@ a {
   .caderno-panel {
     width: min(28rem, calc(100vw - 1.5rem));
     height: min(40rem, calc(100dvh - 6.5rem));
+    overflow: hidden;
+    min-height: 0;
     background:
       linear-gradient(rgb(var(--ink) / 0.04) 1px, transparent 1px) 0 3.4rem / 100% 1.7rem,
       rgb(var(--paper));
@@ -2463,6 +2465,10 @@ a {
   .caderno-panel.is-expanded {
     width: min(56rem, calc(100vw - 2.5rem));
     height: min(52rem, calc(100dvh - 2.5rem));
+  }
+
+  .caderno-panel.is-expanded .caderno-write {
+    max-height: min(32rem, 58%);
   }
 
   .caderno-panel.is-expanded .caderno-editor {
@@ -2478,11 +2484,13 @@ a {
     align-items: baseline;
     justify-content: space-between;
     gap: 1rem;
+    flex-shrink: 0;
     padding: 1.1rem 1.25rem 0.7rem;
     background: rgb(var(--paper));
   }
 
   .caderno-pending {
+    flex-shrink: 0;
     margin: 0 1.25rem 0.4rem;
     padding: 0.35rem 0;
     text-align: left;
@@ -2492,8 +2500,22 @@ a {
   }
 
   .caderno-write {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: min(22rem, 52%);
+    overflow: hidden;
     padding: 0.35rem 1.25rem 0.6rem;
     background: rgb(var(--paper) / 0.92);
+  }
+
+  .caderno-write .caderno-editor-wrap {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .caderno-editor {
@@ -2502,6 +2524,31 @@ a {
     color: rgb(var(--ink));
     font-size: 1rem;
     line-height: 1.65;
+  }
+
+  .caderno-write .caderno-editor {
+    flex: 1 1 auto;
+    min-height: 7.5rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .caderno-page-write .caderno-editor {
+    max-height: min(28rem, 50dvh);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .caderno-page-write-actions {
+    position: sticky;
+    bottom: calc(0.5rem + var(--app-bottom-nav, 0px));
+    z-index: 2;
+    padding: 0.45rem 0;
+    background: rgb(var(--paper));
   }
 
   .caderno-editor:empty::before,
@@ -2561,6 +2608,7 @@ a {
   .caderno-draft-refs {
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
     gap: 0.25rem;
     font-size: 0.78rem;
     color: rgb(var(--ink) / 0.5);
@@ -2618,15 +2666,25 @@ a {
     gap: 0.45rem;
   }
 
+  .caderno-draft-flag {
+    color: rgb(var(--copper));
+    font-size: 0.78rem;
+    letter-spacing: 0.02em;
+  }
+
   .caderno-write-actions {
     display: flex;
     flex-wrap: wrap;
+    flex-shrink: 0;
     gap: 1rem;
     margin-top: 0.35rem;
+    padding-top: 0.2rem;
     font-size: 0.82rem;
+    background: rgb(var(--paper));
   }
 
   .caderno-search {
+    flex-shrink: 0;
     margin: 0 1.25rem;
     border: 0;
     border-bottom: 1px solid rgb(var(--ink) / 0.1);

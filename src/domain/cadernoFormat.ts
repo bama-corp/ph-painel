@@ -19,6 +19,28 @@ function inlineHtml(text: string) {
     .replace(/\*(.+?)\*/g, "<em>$1</em>");
 }
 
+function liHtml(text: string) {
+  return text ? `<li>${inlineHtml(text)}</li>` : "<li><br></li>";
+}
+
+function bulletItem(line: string): string | null {
+  if (/^(?:·|[-*])$/.test(line)) return "";
+  const m = /^(?:·|[-*])\s+(.*)$/.exec(line);
+  return m ? (m[1] ?? "") : null;
+}
+
+function numberedItem(line: string): string | null {
+  if (/^\d+[.)]$/.test(line)) return "";
+  const m = /^(\d+)[.)]\s+(.*)$/.exec(line);
+  return m ? (m[2] ?? "") : null;
+}
+
+function letteredItem(line: string): string | null {
+  if (/^[a-z][.)]$/i.test(line)) return "";
+  const m = /^([a-z])[.)]\s+(.*)$/i.exec(line);
+  return m ? (m[2] ?? "") : null;
+}
+
 function isTableSep(line: string) {
   return /^\|?[\s:-]+\|[\s|:-]*$/.test(line.trim());
 }
@@ -39,9 +61,9 @@ export function markdownToHtml(raw: string): string {
   while (i < lines.length) {
     const line = lines[i] ?? "";
     const heading = /^##\s+(.*)$/.exec(line);
-    const bullet = /^(?:·|[-*])\s+(.*)$/.exec(line);
-    const numbered = /^(\d+)[.)]\s+(.*)$/.exec(line);
-    const lettered = /^([a-z])[.)]\s+(.*)$/i.exec(line);
+    const bullet = bulletItem(line);
+    const numbered = numberedItem(line);
+    const lettered = letteredItem(line);
 
     if (line.trim().startsWith("|") && i + 1 < lines.length && isTableSep(lines[i + 1] ?? "")) {
       const headers = splitRow(line);
@@ -64,34 +86,34 @@ export function markdownToHtml(raw: string): string {
       i += 1;
       continue;
     }
-    if (bullet) {
+    if (bullet !== null) {
       const items: string[] = [];
       while (i < lines.length) {
-        const m = /^(?:·|[-*])\s+(.*)$/.exec(lines[i] ?? "");
-        if (!m) break;
-        items.push(`<li>${inlineHtml(m[1] ?? "")}</li>`);
+        const item = bulletItem(lines[i] ?? "");
+        if (item === null) break;
+        items.push(liHtml(item));
         i += 1;
       }
       out.push(`<ul>${items.join("")}</ul>`);
       continue;
     }
-    if (numbered) {
+    if (numbered !== null) {
       const items: string[] = [];
       while (i < lines.length) {
-        const m = /^(\d+)[.)]\s+(.*)$/.exec(lines[i] ?? "");
-        if (!m) break;
-        items.push(`<li>${inlineHtml(m[2] ?? "")}</li>`);
+        const item = numberedItem(lines[i] ?? "");
+        if (item === null) break;
+        items.push(liHtml(item));
         i += 1;
       }
       out.push(`<ol>${items.join("")}</ol>`);
       continue;
     }
-    if (lettered) {
+    if (lettered !== null) {
       const items: string[] = [];
       while (i < lines.length) {
-        const m = /^([a-z])[.)]\s+(.*)$/i.exec(lines[i] ?? "");
-        if (!m) break;
-        items.push(`<li>${inlineHtml(m[2] ?? "")}</li>`);
+        const item = letteredItem(lines[i] ?? "");
+        if (item === null) break;
+        items.push(liHtml(item));
         i += 1;
       }
       out.push(`<ol type="a">${items.join("")}</ol>`);
@@ -126,10 +148,23 @@ function inlineFromHtml(html: string) {
       .replace(/<(strong|b)[^>]*>([\s\S]*?)<\/\1>/gi, (_, _t, inner) => `**${stripTags(inner)}**`)
       .replace(/<(em|i)[^>]*>([\s\S]*?)<\/\1>/gi, (_, _t, inner) => `*${stripTags(inner)}*`)
       .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(?:div|p|h[1-3]|li)>/gi, "\n")
       .replace(/<[^>]+>/g, ""),
   )
     .replace(/[ \t]+\n/g, "\n")
     .trim();
+}
+
+function listMarker(kind: "ul" | "ol" | "al", index: number) {
+  if (kind === "ul") return "·";
+  if (kind === "al") return `${letterAt(index)}.`;
+  return `${index + 1}.`;
+}
+
+function listItemMarkdown(kind: "ul" | "ol" | "al", index: number, inner: string) {
+  const text = inlineFromHtml(inner);
+  const mark = listMarker(kind, index);
+  return text ? `${mark} ${text}` : `${mark} `;
 }
 
 export function htmlToMarkdown(html: string): string {
@@ -153,20 +188,32 @@ export function htmlToMarkdown(html: string): string {
   s = s.replace(/<ol([^>]*)>[\s\S]*?<\/ol>/gi, (list, attrs: string) => {
     const items = [...list.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)];
     const alpha = /\btype\s*=\s*["']?a["']?/i.test(attrs) || /lower-alpha|caderno-ol-alpha/i.test(attrs);
-    return `\n${items
-      .map((m, i) => `${alpha ? `${letterAt(i)}.` : `${i + 1}.`} ${inlineFromHtml(m[1] ?? "")}`)
-      .join("\n")}\n`;
+    const kind = alpha ? "al" : "ol";
+    return `\n${items.map((m, i) => listItemMarkdown(kind, i, m[1] ?? "")).join("\n")}\n`;
   });
   s = s.replace(/<ul[\s\S]*?<\/ul>/gi, (list) => {
     const items = [...list.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)];
-    return `\n${items.map((m) => `· ${inlineFromHtml(m[1] ?? "")}`).join("\n")}\n`;
+    return `\n${items.map((m, i) => listItemMarkdown("ul", i, m[1] ?? "")).join("\n")}\n`;
   });
   s = s.replace(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi, (_, inner) => `\n## ${inlineFromHtml(inner)}\n`);
   s = s.replace(/<\/p>/gi, "\n");
   s = s.replace(/<p[^>]*>/gi, "");
+  s = s.replace(/<\/div>/gi, "\n");
+  s = s.replace(/<div[^>]*>/gi, "");
   s = s.replace(/<br\s*\/?>/gi, "\n");
-  s = inlineFromHtml(s);
-  return s.replace(/\n{3,}/g, "\n\n").trim();
+  s = decodeEntities(
+    s
+      .replace(/<(strong|b)[^>]*>([\s\S]*?)<\/\1>/gi, (_, _t, inner) => `**${stripTags(inner)}**`)
+      .replace(/<(em|i)[^>]*>([\s\S]*?)<\/\1>/gi, (_, _t, inner) => `*${stripTags(inner)}*`)
+      .replace(/<[^>]+>/g, ""),
+  );
+  return s
+    .split("\n")
+    .map((line) => (/^(?:·|[-*]|\d+[.)]|[a-z][.)]) $/i.test(line) ? line : line.replace(/[ \t]+$/g, "")))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/^\n+/, "")
+    .replace(/\n+$/, "");
 }
 
 export function stripRefLine(body: string, label: string): string {

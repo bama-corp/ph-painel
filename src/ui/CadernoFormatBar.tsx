@@ -1,12 +1,20 @@
 import { useEffect, useState, type RefObject } from "react";
 import { EMPTY_TABLE_MD, markdownToHtml, type CadernoFormatKind } from "../domain/cadernoFormat";
+import { applyHeadingFormat, applyListFormat, liftBlocks } from "./cadernoEditorDom";
 
 type Pos = { top: number; left: number };
 
 function selectionInside(el: HTMLElement) {
   const sel = window.getSelection();
-  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return false;
+  if (!sel || sel.rangeCount === 0) return false;
   const node = sel.anchorNode;
+  if (!node || !el.contains(node)) return false;
+  return !sel.isCollapsed;
+}
+
+function caretInside(el: HTMLElement) {
+  const sel = window.getSelection();
+  const node = sel?.anchorNode;
   return Boolean(node && el.contains(node));
 }
 
@@ -39,7 +47,7 @@ export function CadernoFormatBar({
       if (e.target instanceof Element && e.target.closest(".caderno-format-bar")) return;
       if (e.target instanceof Node && (el === e.target || el.contains(e.target))) {
         requestAnimationFrame(() => {
-          if (!selectionInside(el) && !caretInTable(el)) {
+          if (!selectionInside(el) && !caretInside(el) && !caretInTable(el)) {
             hide();
             return;
           }
@@ -55,7 +63,7 @@ export function CadernoFormatBar({
 
     function onKeyUp() {
       const el = editorRef.current;
-      if (!el || (!selectionInside(el) && !caretInTable(el))) hide();
+      if (!el || (!selectionInside(el) && !caretInside(el) && !caretInTable(el))) hide();
     }
 
     document.addEventListener("mouseup", onMouseUp);
@@ -76,21 +84,22 @@ export function CadernoFormatBar({
     el.focus();
     if (kind === "bold") document.execCommand("bold");
     else if (kind === "italic") document.execCommand("italic");
-    else if (kind === "heading") document.execCommand("formatBlock", false, "h2");
-    else if (kind === "list") document.execCommand("insertUnorderedList");
-    else if (kind === "olist" || kind === "alist") {
-      document.execCommand("insertOrderedList");
+    else if (kind === "heading") applyHeadingFormat(el);
+    else if (kind === "list") applyListFormat(el, "ul");
+    else if (kind === "olist") applyListFormat(el, "ol");
+    else if (kind === "alist") applyListFormat(el, "al");
+    else if (kind === "table") {
+      const html = markdownToHtml(EMPTY_TABLE_MD);
       const sel = window.getSelection();
       const node = sel?.anchorNode;
-      const elNode = node instanceof Element ? node : node?.parentElement;
-      const ol = elNode?.closest("ol");
-      if (ol) {
-        if (kind === "alist") ol.setAttribute("type", "a");
-        else ol.removeAttribute("type");
-      }
-    } else if (kind === "table") {
-      document.execCommand("insertHTML", false, markdownToHtml(EMPTY_TABLE_MD));
+      const host = node instanceof Element ? node : node?.parentElement;
+      const list = host?.closest("ul,ol");
+      const heading = host?.closest("h2");
+      if (list && el.contains(list)) list.insertAdjacentHTML("afterend", html);
+      else if (heading && el.contains(heading)) heading.insertAdjacentHTML("afterend", html);
+      else document.execCommand("insertHTML", false, html);
     }
+    liftBlocks(el);
     onApplied();
   }
 

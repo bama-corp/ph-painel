@@ -25,6 +25,22 @@ describe("cadernoFormat", () => {
     expect(htmlToMarkdown('<ol type="a"><li>um</li><li>dois</li></ol>')).toBe("a. um\nb. dois");
   });
 
+  it("mantém o item vazio no fim da lista", () => {
+    const md = htmlToMarkdown("<ul><li>um</li><li><br></li></ul>");
+    expect(md).toBe("· um\n· ");
+    expect(markdownToHtml(md)).toContain("<ul>");
+    expect(markdownToHtml(md).match(/<li>/g)?.length).toBe(2);
+  });
+
+  it("lista numerada continua 1. 2. 3.", () => {
+    expect(htmlToMarkdown("<ol><li>um</li><li>dois</li><li>três</li></ol>")).toBe("1. um\n2. dois\n3. três");
+    expect(markdownToHtml("1. um\n2. dois\n3.")).toContain("<ol>");
+  });
+
+  it("lê item de lista com bloco interior", () => {
+    expect(htmlToMarkdown("<ul><li><div>um</div></li><li><p>dois</p></li></ul>")).toBe("· um\n· dois");
+  });
+
   it("tira a linha da referência", () => {
     expect(stripRefLine("Nota\n↗ Contas · Eu\nresto", "Contas · Eu")).toBe("Nota\nresto");
   });

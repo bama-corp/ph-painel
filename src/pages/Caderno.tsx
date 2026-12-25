@@ -1,10 +1,20 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
+import {
+  CADERNO_DRAFT_EVENT,
+  clearCadernoDraft,
+  draftFromPage,
+  draftHasContent,
+  readCadernoDraft,
+  sameCadernoDraft,
+  writeCadernoDraft,
+} from "../domain/cadernoDraft";
 import { cadernoPlaceFromPath, pageRefFromLocation } from "../domain/cadernoNotebook";
 import { stripRefLine } from "../domain/cadernoFormat";
 import type { CadernoModuleId, NotebookRef } from "../domain/types";
 import { CadernoEditor } from "../ui/CadernoEditor";
 import { CadernoNoteBody } from "../ui/CadernoNoteBody";
+import { useConfirm } from "../ui/ConfirmDialog";
 import {
   DISTINCOES,
   GLOSSARIO,
@@ -121,9 +131,11 @@ export function Caderno() {
     offlineLog,
     syncStatus,
   } = useStore();
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
+  const confirm = useConfirm();
+  const boot = useRef(readCadernoDraft());
+  const [title, setTitle] = useState(boot.current.title);
+  const [body, setBody] = useState(boot.current.body);
+  const [editing, setEditing] = useState<string | null>(boot.current.editingId);
   const [importMsg, setImportMsg] = useState("");
   const [incoming, setIncoming] = useState<{ name: string; backup: Backup } | null>(null);
   const [previous, setPrevious] = useState<Backup | null>(readBeforeImport);
@@ -136,9 +148,32 @@ export function Caderno() {
   const place = cadernoPlaceFromPath(pathname);
   const [noteModule, setNoteModule] = useState<CadernoModuleId>("geral");
   const [noteTopic, setNoteTopic] = useState("glossario");
-  const [noteRefs, setNoteRefs] = useState<NotebookRef[]>([]);
+  const [noteRefs, setNoteRefs] = useState<NotebookRef[]>(boot.current.refs);
   const bodyRef = useRef<HTMLDivElement>(null);
   const pageRef = pageRefFromLocation({ pathname, search });
+  const unsaved = draftHasContent(draftFromPage(title, body, noteRefs, editing));
+
+  useEffect(() => {
+    const next = draftFromPage(title, body, noteRefs, editing);
+    if (sameCadernoDraft(next, readCadernoDraft())) return;
+    writeCadernoDraft(next);
+  }, [title, body, noteRefs, editing]);
+
+  useEffect(() => {
+    function sync() {
+      const stored = readCadernoDraft();
+      setTitle((cur) => (cur === stored.title ? cur : stored.title));
+      setBody((cur) => (cur === stored.body ? cur : stored.body));
+      setNoteRefs((cur) => (JSON.stringify(cur) === JSON.stringify(stored.refs) ? cur : stored.refs));
+      setEditing((cur) => (cur === stored.editingId ? cur : stored.editingId));
+    }
+    window.addEventListener(CADERNO_DRAFT_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(CADERNO_DRAFT_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
 
   const q = query.trim().toLowerCase();
   const searching = q.length > 0;
@@ -228,11 +263,43 @@ export function Caderno() {
     setTitle("");
     setBody("");
     setNoteRefs([]);
+    clearCadernoDraft();
   }
 
-  function startEdit(id: string) {
+  function clearForm() {
+    setEditing(null);
+    setTitle("");
+    setBody("");
+    setNoteRefs([]);
+    clearCadernoDraft();
+  }
+
+  async function discardDraft() {
+    const yes = await confirm({
+      eyebrow: "Caderno",
+      title: editing ? "Cancelar a edição?" : "Descartar o rascunho?",
+      body: "O texto por guardar sai do Caderno.",
+      confirmLabel: editing ? "Cancelar edição" : "Descartar",
+      danger: true,
+    });
+    if (!yes) return;
+    clearForm();
+  }
+
+  async function startEdit(id: string) {
     const n = state.notes.find((x) => x.id === id);
     if (!n) return;
+    if (unsaved && editing !== id) {
+      const yes = await confirm({
+        eyebrow: "Caderno",
+        title: "Há texto por guardar",
+        body: "Se abrires esta nota, o rascunho actual perde-se.",
+        confirmLabel: "Abrir na mesma",
+        cancelLabel: "Manter o rascunho",
+        danger: false,
+      });
+      if (!yes) return;
+    }
     setEditing(id);
     setTitle(n.title);
     setBody(n.body);
@@ -242,10 +309,7 @@ export function Caderno() {
   }
 
   function cancelEdit() {
-    setEditing(null);
-    setTitle("");
-    setBody("");
-    setNoteRefs([]);
+    clearForm();
   }
 
   return (
@@ -575,7 +639,7 @@ export function Caderno() {
             hint="O que queres lembrar. O manual fica nas outras abas."
             className="mt-0"
           >
-            <form onSubmit={submit} className="max-w-2xl space-y-3">
+            <form onSubmit={submit} className="caderno-page-write max-w-2xl space-y-3">
               <input
                 className="w-full border-b border-ink/15 bg-transparent py-2 font-display text-xl tracking-tight text-ink outline-none placeholder:text-ink/40 focus:border-ink"
                 value={title}
@@ -608,7 +672,8 @@ export function Caderno() {
                   ))}
                 </ul>
               ) : null}
-              <div className="flex flex-wrap gap-4 text-sm">
+              <div className="caderno-page-write-actions flex flex-wrap gap-4 text-sm">
+                {unsaved ? <span className="caderno-draft-flag">Rascunho</span> : null}
                 <button type="submit" className="text-ink underline-offset-2 hover:underline">
                   {editing ? "Guardar" : "Guardar nota"}
                 </button>
@@ -638,9 +703,9 @@ export function Caderno() {
                     Ligar a esta página
                   </button>
                 )}
-                {editing ? (
-                  <button type="button" className="text-ink/60 hover:text-ink" onClick={cancelEdit}>
-                    Cancelar
+                {unsaved ? (
+                  <button type="button" className="text-ink/60 hover:text-ink" onClick={() => void discardDraft()}>
+                    {editing ? "Cancelar" : "Descartar"}
                   </button>
                 ) : null}
               </div>
@@ -664,7 +729,7 @@ export function Caderno() {
                         {n.at === todayIso() ? <span className="badge-hoje">Hoje</span> : null}
                       </p>
                       <div className="flex gap-4 text-[0.82rem] text-ink/65">
-                        <button type="button" className="hover:text-ink" onClick={() => startEdit(n.id)}>
+                        <button type="button" className="hover:text-ink" onClick={() => void startEdit(n.id)}>
                           Editar
                         </button>
                         <button
