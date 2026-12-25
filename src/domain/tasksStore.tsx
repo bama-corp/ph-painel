@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { notifyExperienceTaskDone } from "./experienciaBridge";
+import { readPhaseProjects } from "./projectPhaseBridge";
+import { phaseActionBlock } from "./projectPhaseFlow";
 import { setProjectRemovedListener } from "./projectTasksBridge";
 import type { EntityId } from "./types";
 import {
@@ -389,6 +391,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         return { ok: false, reason: `No máximo ${MAX_FOCUS_TODAY} prioridades «Hoje».` };
       }
       const created = createTask({ ...draft, title }, draft.at);
+      const blocked = phaseActionBlock(created, created.status, readPhaseProjects(), tasks);
+      if (blocked) return { ok: false, reason: blocked };
       persist([created, ...tasks], [created.id]);
       return { ok: true, id: created.id };
     },
@@ -400,6 +404,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       const tasks = tasksRef.current;
       const target = tasks.find((t) => t.id === id);
       if (!target) return { ok: false, reason: "Tarefa em falta." };
+      const blocked = phaseActionBlock(target, status, readPhaseProjects(), tasks);
+      if (blocked) return { ok: false, reason: blocked };
       if (
         status === "executar" &&
         target.status !== "executar" &&
@@ -458,6 +464,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       const tasks = tasksRef.current;
       const target = tasks.find((t) => t.id === id);
       if (!target) return { ok: false, reason: "Tarefa em falta." };
+      const nextStatusPreview = patch.status !== undefined ? patch.status : target.status;
+      const blocked = phaseActionBlock(target, nextStatusPreview, readPhaseProjects(), tasks);
+      if (blocked) return { ok: false, reason: blocked };
       if (
         patch.status === "executar" &&
         target.status !== "executar" &&

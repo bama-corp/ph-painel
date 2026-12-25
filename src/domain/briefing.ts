@@ -465,7 +465,7 @@ export function projectsBrief(projects: Project[], tasks: Task[], entity: Entity
 
   for (const p of activos) {
     const s = projectStats(p, tasks);
-    const next = nextProjectAction(tasksOfProject(tasks, p.id));
+    const next = nextProjectAction(tasksOfProject(tasks, p.id), p);
     const to = `/projectos/${p.id}`;
     if (s.projectOverdue || s.overdueTasks > 0) {
       out.push({

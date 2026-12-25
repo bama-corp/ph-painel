@@ -29,7 +29,10 @@ import {
   pushRemoteProject,
   pushRemoteProjects,
 } from "./projectsRemote";
+import { setPhaseProjectsReader } from "./projectPhaseBridge";
+import { phasesFollowChanged, syncProjectPhasesFromTasks } from "./projectPhaseFlow";
 import { notifyProjectRemoved } from "./projectTasksBridge";
+import { useTasks } from "./tasksStore";
 
 type ProjectDraft = {
   name: string;
@@ -101,6 +104,7 @@ function saveIdSet(key: string, set: Set<string>) {
 }
 
 export function ProjectsProvider({ children }: { children: ReactNode }) {
+  const { tasks } = useTasks();
   const [projects, setProjects] = useState<Project[]>(() => loadProjects());
   const [syncStatus, setSyncStatus] = useState<ProjectsSyncStatus>("loading");
   const [syncError, setSyncError] = useState("");
@@ -249,6 +253,24 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
       if (retryTimer.current) clearTimeout(retryTimer.current);
     };
   }, [persistLocal, scheduleFlush]);
+
+  useEffect(() => {
+    setPhaseProjectsReader(() => projectsRef.current);
+    return () => setPhaseProjectsReader(null);
+  }, []);
+
+  useEffect(() => {
+    const current = projectsRef.current;
+    const dirtyIds: string[] = [];
+    const next = current.map((project) => {
+      const phases = syncProjectPhasesFromTasks(project, tasks);
+      if (!phasesFollowChanged(project.phases, phases)) return project;
+      dirtyIds.push(project.id);
+      return touchProject({ ...project, phases });
+    });
+    if (dirtyIds.length === 0) return;
+    persist(next, dirtyIds);
+  }, [tasks, projects, persist]);
 
   const pushNow = useCallback(async () => {
     if (missingConfig.current) return;

@@ -24,6 +24,7 @@ import {
   sortProjectTasks,
   tasksOfProject,
 } from "../domain/projectStats";
+import { phaseLockReason, phaseWaitingReason, tasksOfPhase } from "../domain/projectPhaseFlow";
 import { useProjects } from "../domain/projectsStore";
 import { useStore } from "../domain/store";
 import {
@@ -304,7 +305,7 @@ function ProgressBar({ pct, overdue }: { pct: number; overdue?: boolean }) {
 
 function ProjectCard({ project, tasks }: { project: Project; tasks: Task[] }) {
   const s = projectStats(project, tasks);
-  const next = nextProjectAction(tasksOfProject(tasks, project.id));
+  const next = nextProjectAction(tasksOfProject(tasks, project.id), project);
   const late = s.projectOverdue || s.overdueTasks > 0;
   const card = late
     ? "hub-card hub-card-bad"
@@ -410,7 +411,7 @@ function ProjectoDetalhe({ id }: { id: string }) {
   );
   const openTasks = useMemo(() => mine.filter((t) => t.status !== "feita"), [mine]);
   const stats = project ? projectStats(project, tasks) : null;
-  const next = useMemo(() => nextProjectAction(mine), [mine]);
+  const next = useMemo(() => nextProjectAction(mine, project), [mine, project]);
   const money = useMemo(() => projectMoney(financeState, id), [financeState, id]);
   const attachCandidates = useMemo(() => {
     if (!project) return [];
@@ -485,10 +486,15 @@ function ProjectoDetalhe({ id }: { id: string }) {
     setSelectedId((cur) => (cur === t.id ? undefined : cur));
   }
 
+  function reportStatus(r: { ok: true } | { ok: false; reason: string }) {
+    setErr(r.ok ? "" : r.reason);
+    return r;
+  }
+
   function advance(t: Task) {
     const n = NEXT_STATUS[t.status];
-    if (n) setStatus(t.id, n);
-    else if (t.status !== "feita") setStatus(t.id, "feita");
+    if (n) reportStatus(setStatus(t.id, n));
+    else if (t.status !== "feita") reportStatus(setStatus(t.id, "feita"));
   }
 
   function requestClose(target: CloseTarget) {
@@ -506,7 +512,19 @@ function ProjectoDetalhe({ id }: { id: string }) {
     if (disposition === "detach") {
       for (const t of openTasks) updateTask(t.id, { projectId: "" });
     } else if (disposition === "done") {
-      for (const t of openTasks) setStatus(t.id, "feita");
+      const order = new Map(project.phases.map((ph, i) => [ph.id, i]));
+      const sequenced = [...openTasks].sort((a, b) => {
+        const ai = a.phaseId ? (order.get(a.phaseId) ?? 999) : 999;
+        const bi = b.phaseId ? (order.get(b.phaseId) ?? 999) : 999;
+        return ai - bi;
+      });
+      for (const t of sequenced) {
+        const r = setStatus(t.id, "feita");
+        if (!r.ok) {
+          setErr(r.reason);
+          break;
+        }
+      }
     }
     update(project.id, { status: closeTarget });
     setCloseTarget(null);
@@ -575,7 +593,7 @@ function ProjectoDetalhe({ id }: { id: string }) {
             <button
               type="button"
               className="text-sm text-ink/70 hover:text-ink"
-              onClick={() => setStatus(next.id, "feita")}
+              onClick={() => reportStatus(setStatus(next.id, "feita"))}
             >
               Marcar feita
             </button>
@@ -765,7 +783,9 @@ function ProjectoDetalhe({ id }: { id: string }) {
           phaseOptions={phaseOptions}
           onSelect={setSelectedId}
           onAdvance={advance}
-          onToggleDone={(t) => setStatus(t.id, t.status === "feita" ? "para_fazer" : "feita")}
+          onToggleDone={(t) =>
+            reportStatus(setStatus(t.id, t.status === "feita" ? "para_fazer" : "feita"))
+          }
           onRemove={onRemoveTask}
           onDue={(t, due) => updateTask(t.id, { due })}
           onQuadrant={(t, q) => setQuadrant(t.id, q)}
@@ -777,7 +797,7 @@ function ProjectoDetalhe({ id }: { id: string }) {
         <KanbanView
           items={mine}
           phaseTitleById={phaseTitleById}
-          onSetStatus={(t, status) => setStatus(t.id, status)}
+          onSetStatus={(t, status) => reportStatus(setStatus(t.id, status))}
           onRemove={onRemoveTask}
         />
       ) : (
@@ -805,28 +825,41 @@ function ProjectoDetalhe({ id }: { id: string }) {
           <ProgressBar pct={phaseStats.pct} />
         ) : null}
         <PagedList className="mt-3 divide-y divide-ink/[0.07] border-y border-ink/10" resetKey={project.id} label="Páginas das fases">
-          {project.phases.map((ph) => (
+          {project.phases.map((ph) => {
+            const phaseTasks = tasksOfPhase(mine, project.id, ph.id);
+            const followsTasks = phaseTasks.length > 0;
+            const feitas = phaseTasks.filter((t) => t.status === "feita").length;
+            const lock = phaseWaitingReason(project, ph.id, mine);
+            return (
             <li key={ph.id} className="flex flex-wrap items-center gap-3 py-2.5">
               <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-ink">
                 <input
                   type="checkbox"
                   checked={ph.done}
-                  onChange={() =>
+                  disabled={followsTasks || Boolean(lock)}
+                  title={
+                    lock ??
+                    (followsTasks
+                      ? "A fase fecha sozinha quando as tarefas dela estiverem feitas."
+                      : undefined)
+                  }
+                  onChange={() => {
+                    if (followsTasks || lock) return;
                     update(project.id, {
                       phases: project.phases.map((x) =>
                         x.id === ph.id ? { ...x, done: !x.done } : x,
                       ),
-                    })
-                  }
+                    });
+                  }}
                 />
                 <span className={ph.done ? "text-ink/70 line-through" : ""}>
                   {ph.title}
-                  {mine.some((t) => t.phaseId === ph.id) ? (
+                  {followsTasks ? (
                     <span className="num ml-2 text-ink/55">
-                      · {mine.filter((t) => t.phaseId === ph.id).length} tarefa
-                      {mine.filter((t) => t.phaseId === ph.id).length === 1 ? "" : "s"}
+                      · {feitas}/{phaseTasks.length} feita{phaseTasks.length === 1 ? "" : "s"}
                     </span>
                   ) : null}
+                  {lock ? <span className="ml-2 text-[0.8rem] text-ink/55">· à espera da fase anterior</span> : null}
                 </span>
               </label>
               <input
@@ -854,7 +887,8 @@ function ProjectoDetalhe({ id }: { id: string }) {
                 Tirar
               </button>
             </li>
-          ))}
+            );
+          })}
         </PagedList>
         <form
           className="mt-3 flex flex-wrap items-end gap-2"
@@ -1062,6 +1096,8 @@ function TaskListView({
 }) {
   const showPhases = phaseOptions.length > 1;
   const [expanded, setExpanded] = useState<string | null>(null);
+  const { projects } = useProjects();
+  const { tasks } = useTasks();
 
   if (items.length === 0) {
     return <p className="mt-6 text-sm text-ink/65">Ainda sem tarefas neste projecto.</p>;
@@ -1077,6 +1113,7 @@ function TaskListView({
         const phaseTitle = t.phaseId
           ? phaseTitleById.get(t.phaseId) ?? "Fase removida"
           : undefined;
+        const lock = done ? null : phaseLockReason(t, projects, tasks);
         return (
           <li
             key={t.id}
@@ -1107,6 +1144,11 @@ function TaskListView({
                   {t.quadrant ? (
                     <span className="ml-2 text-[0.8rem] text-ink/60">
                       {QUADRANT_LABEL[t.quadrant]}
+                    </span>
+                  ) : null}
+                  {lock ? (
+                    <span className="ml-2 text-[0.8rem] text-ink/55" title={lock}>
+                      · à espera
                     </span>
                   ) : null}
                   {t.focusToday && !done ? (
@@ -1160,11 +1202,23 @@ function TaskListView({
                   </button>
                 ) : null}
                 {!done && NEXT_STATUS[t.status] ? (
-                  <button type="button" onClick={() => onAdvance(t)} className="text-ink/70 hover:text-ink">
+                  <button
+                    type="button"
+                    onClick={() => onAdvance(t)}
+                    disabled={Boolean(lock)}
+                    title={lock ?? undefined}
+                    className="text-ink/70 hover:text-ink disabled:text-ink/35"
+                  >
                     Avançar
                   </button>
                 ) : null}
-                <button type="button" onClick={() => onToggleDone(t)} className="text-ink/70 hover:text-ink">
+                <button
+                  type="button"
+                  onClick={() => onToggleDone(t)}
+                  disabled={Boolean(lock)}
+                  title={lock ?? undefined}
+                  className="text-ink/70 hover:text-ink disabled:text-ink/35"
+                >
                   {done ? "Reabrir" : "Feito"}
                 </button>
                 <button type="button" onClick={() => onRemove(t)} className="text-ink/65 hover:text-rust">
@@ -1200,6 +1254,8 @@ function KanbanView({
   onRemove: (t: Task) => void;
 }) {
   const showPhases = phaseTitleById.size > 0;
+  const { projects } = useProjects();
+  const { tasks } = useTasks();
   const cols = KANBAN_COLUMNS.filter(
     (s) => s === "para_fazer" || s === "planejar" || s === "executar" || s === "revisar" || s === "feita",
   );
@@ -1213,7 +1269,9 @@ function KanbanView({
               {STATUS_LABEL[status]} · {col.length}
             </h3>
             <PagedList className="mt-3 space-y-2" size={6} compact label={`Páginas de ${STATUS_LABEL[status]}`}>
-              {col.map((t) => (
+              {col.map((t) => {
+                const lock = t.status === "feita" ? null : phaseLockReason(t, projects, tasks);
+                return (
                 <li key={t.id} className="border-b border-ink/[0.06] pb-2">
                   <p className="text-sm text-ink">{t.title}</p>
                   <p className="mt-0.5 text-[0.8rem] text-ink/60">
@@ -1227,12 +1285,15 @@ function KanbanView({
                     ) : null}
                     {t.quadrant ? QUADRANT_LABEL[t.quadrant] : "Sem quadrante"}
                     {t.focusToday ? " · Hoje" : ""}
+                    {lock ? " · à espera" : ""}
                   </p>
                   <div className="mt-1.5 flex flex-wrap gap-2 text-[0.8rem]">
                     {NEXT_STATUS[t.status] ? (
                       <button
                         type="button"
-                        className="text-ink/70 hover:text-ink"
+                        className="text-ink/70 hover:text-ink disabled:text-ink/35"
+                        disabled={Boolean(lock)}
+                        title={lock ?? undefined}
                         onClick={() => onSetStatus(t, NEXT_STATUS[t.status]!)}
                       >
                         → {STATUS_LABEL[NEXT_STATUS[t.status]!]}
@@ -1243,7 +1304,8 @@ function KanbanView({
                     </button>
                   </div>
                 </li>
-              ))}
+                );
+              })}
               {col.length === 0 ? <p className="text-xs text-ink/60">—</p> : null}
             </PagedList>
           </section>

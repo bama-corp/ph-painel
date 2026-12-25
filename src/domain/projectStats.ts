@@ -1,4 +1,5 @@
 /** Métricas de gestão de projectos a partir das tarefas já existentes. */
+import { phaseLockReason } from "./projectPhaseFlow";
 import type { Project } from "./projects";
 import {
   KANBAN_COLUMNS,
@@ -110,9 +111,10 @@ export function sortProjectTasks(tasks: Task[]): Task[] {
 }
 
 /** Próxima acção: primeira tarefa aberta na ordem de gestão (foco → atraso → título). */
-export function nextProjectAction(tasks: Task[]): Task | null {
+export function nextProjectAction(tasks: Task[], project?: Project | null): Task | null {
   const open = sortProjectTasks(tasks.filter((t) => t.status !== "feita"));
-  return open[0] ?? null;
+  if (!project) return open[0] ?? null;
+  return open.find((t) => !phaseLockReason(t, [project], tasks)) ?? open[0] ?? null;
 }
 
 export type ProjectNextAction = {
@@ -131,7 +133,7 @@ export function nextActionsAcrossProjects(
     .filter((p) => p.status === "activo")
     .sort((a, b) => a.name.localeCompare(b.name, "pt"));
   for (const project of activos) {
-    const task = nextProjectAction(tasksOfProject(tasks, project.id));
+    const task = nextProjectAction(tasksOfProject(tasks, project.id), project);
     if (!task) continue;
     out.push({ project, task });
     if (out.length >= limit) break;

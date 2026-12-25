@@ -1608,6 +1608,11 @@ a {
     padding-top: 0.85rem;
   }
 
+  .trow-tick:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+
   .trow-box {
     display: inline-flex;
     flex-shrink: 0;

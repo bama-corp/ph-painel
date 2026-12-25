@@ -1,21 +1,26 @@
+import { phaseLockReason } from "../domain/projectPhaseFlow";
 import { useProjects } from "../domain/projectsStore";
 import { todayYmd } from "../domain/routines";
 import { areaLabel, TASK_REPEAT_LABEL, type Task } from "../domain/tasks";
+import { useTasks } from "../domain/tasksStore";
 import { relativeDue } from "../domain/tasksDay";
 import { dueUrgency, dueUrgencyClass } from "../domain/tasksReview";
 
 /** Uma linha: prazo · área · projecto · o que mais houver. */
 export function TaskMeta({ task, hideDue = false }: { task: Task; hideDue?: boolean }) {
   const { projects } = useProjects();
+  const { tasks } = useTasks();
   const today = todayYmd();
   const feita = task.status === "feita";
   const due = hideDue ? "" : relativeDue(task.due, today);
+  const lock = feita ? null : phaseLockReason(task, projects, tasks);
   const rest = [
     areaLabel(task.area),
     task.projectId ? projects.find((p) => p.id === task.projectId)?.name : "",
     task.timeboxMin > 0 ? `${task.timeboxMin} min` : "",
     task.subtasks.length ? `${task.subtasks.filter((s) => s.done).length} de ${task.subtasks.length} passos` : "",
     task.repeat ? TASK_REPEAT_LABEL[task.repeat].toLowerCase() : "",
+    lock ? "à espera da fase anterior" : "",
   ].filter(Boolean);
   if (!due && rest.length === 0) return null;
   return (
@@ -81,12 +86,16 @@ export function TaskRow({
 
 export function TaskTick({ task, onToggle }: { task: Task; onToggle: () => void }) {
   const feita = task.status === "feita";
+  const { projects } = useProjects();
+  const { tasks } = useTasks();
+  const lock = feita ? null : phaseLockReason(task, projects, tasks);
   return (
     <button
       type="button"
       className="trow-tick"
       aria-label={`${feita ? "Reabrir" : "Concluir"}: ${task.title}`}
-      title={feita ? "Reabrir" : "Concluir"}
+      title={lock ?? (feita ? "Reabrir" : "Concluir")}
+      disabled={Boolean(lock)}
       onClick={onToggle}
     >
       <span className={feita ? "trow-box trow-box-on" : "trow-box"} aria-hidden>

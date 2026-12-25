@@ -66,7 +66,7 @@ function listActiveSummary(projects: Project[], tasks: Task[], entity: EntityId 
     .slice(0, 8)
     .map((p) => {
       const s = projectStats(p, tasks);
-      const next = nextProjectAction(tasksOfProject(tasks, p.id));
+      const next = nextProjectAction(tasksOfProject(tasks, p.id), p);
       const tail = next ? ` · próximo: ${next.title}` : " · sem próxima acção";
       return `· **${p.name}** — ${s.progressPct}%${p.due ? ` · prazo ${formatDatePt(p.due)}` : ""}${tail}`;
     })
@@ -128,7 +128,7 @@ export function interpretProjectsChat(
     const activos = filterProjects(projects, entity).filter((p) => p.status === "activo");
     const rows: string[] = [];
     for (const p of activos.slice(0, 6)) {
-      const next = nextProjectAction(tasksOfProject(tasks, p.id));
+      const next = nextProjectAction(tasksOfProject(tasks, p.id), p);
       rows.push(
         next
           ? `· **${p.name}** → ${next.title}`
